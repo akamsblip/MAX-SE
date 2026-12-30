@@ -19,6 +19,8 @@ class AndroidE2EEController(context: Context) : E2EEController {
 
     private fun chatLock(chatId: Long): Any = chatLocks.computeIfAbsent(chatId) { Any() }
 
+    override fun setLocalUserId(userId: Long) = store.setLocalUserId(userId)
+
     override fun isSecureChat(chatId: Long): Boolean = store.isSecureChat(chatId)
 
     override fun localIdentityFingerprint(): String = store.localIdentityFingerprint()
@@ -46,7 +48,8 @@ class AndroidE2EEController(context: Context) : E2EEController {
             val bundle = SignalPreKeyBundlePayload.fromJson(peerBundleJson)
             val address = SignalProtocolAddress(peerUserId.toString(), bundle.deviceId)
             engine.establishSession(address, bundle, confirmedFingerprint)
-            store.bindSecureChat(chatId, peerUserId, bundle.deviceId)
+            store.setLocalUserId(localUserId)
+            store.bindSecureChat(chatId, localUserId, peerUserId, bundle.deviceId)
         }
     }
 

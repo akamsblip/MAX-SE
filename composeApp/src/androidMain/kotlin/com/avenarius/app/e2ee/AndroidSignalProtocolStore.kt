@@ -50,12 +50,15 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
     private val monitor = Any()
     private val random = SecureRandom()
     private val keyAlias = "maxse.signal.protocol.storage.v1"
+    @Volatile private var activeLocalUserId: Long? = null
+    @Volatile private var cachedIdentityUserId: Long? = null
     @Volatile private var cachedIdentityKeyPair: IdentityKeyPair? = null
+    @Volatile private var cachedRegistrationUserId: Long? = null
     @Volatile private var cachedRegistrationId: Int? = null
 
     companion object {
-        private const val IDENTITY_KEY = "local.identity"
-        private const val REGISTRATION_KEY = "local.registration"
+        private const val IDENTITY_KEY_PREFIX = "local.identity."
+        private const val REGISTRATION_KEY_PREFIX = "local.registration."
         private const val TRUST_PREFIX = "peer.trusted."
         private const val SESSION_PREFIX = "session."
         private const val PREKEY_PREFIX = "prekey."
@@ -145,29 +148,52 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
         error("Could not allocate a unique Signal pre-key ID")
     }
 
+    /** Set after the MAX account is resolved during sync; never use a chat ID alone as identity. */
+    fun setLocalUserId(userId: Long) {
+        require(userId > 0L) { "Local MAX user ID must be positive" }
+        activeLocalUserId = userId
+    }
+
+    private fun requireLocalUserId(): Long =
+        activeLocalUserId ?: error("MAX account ID has not been initialized")
+
+    private fun identityKeyName(userId: Long): String = IDENTITY_KEY_PREFIX + userId
+
+    private fun registrationKeyName(userId: Long): String = REGISTRATION_KEY_PREFIX + userId
+
     override fun getIdentityKeyPair(): IdentityKeyPair = synchronized(monitor) {
-        cachedIdentityKeyPair?.let { return@synchronized it }
-        val stored = readBytes(IDENTITY_KEY)
+        val userId = requireLocalUserId()
+        if (cachedIdentityUserId == userId) {
+            cachedIdentityKeyPair?.let { return@synchronized it }
+        }
+        val keyName = identityKeyName(userId)
+        val stored = readBytes(keyName)
         val identity = if (stored == null) {
-            IdentityKeyPair.generate().also { writeBytes(IDENTITY_KEY, it.serialize()) }
+            IdentityKeyPair.generate().also { writeBytes(keyName, it.serialize()) }
         } else {
             IdentityKeyPair(stored)
         }
+        cachedIdentityUserId = userId
         cachedIdentityKeyPair = identity
         identity
     }
 
     override fun getLocalRegistrationId(): Int = synchronized(monitor) {
-        cachedRegistrationId?.let { return@synchronized it }
-        val stored = readBytes(REGISTRATION_KEY)
+        val userId = requireLocalUserId()
+        if (cachedRegistrationUserId == userId) {
+            cachedRegistrationId?.let { return@synchronized it }
+        }
+        val keyName = registrationKeyName(userId)
+        val stored = readBytes(keyName)
         val registrationId = if (stored == null) {
             KeyHelper.generateRegistrationId(false).also {
-                writeBytes(REGISTRATION_KEY, ByteBuffer.allocate(4).putInt(it).array())
+                writeBytes(keyName, ByteBuffer.allocate(4).putInt(it).array())
             }
         } else {
             require(stored.size == 4) { "Invalid stored Signal registration ID" }
             ByteBuffer.wrap(stored).int
         }
+        cachedRegistrationUserId = userId
         cachedRegistrationId = registrationId
         registrationId
     }
@@ -449,7 +475,7 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
      */
     fun localPublicBundleForPeer(peerUserId: Long): SignalPreKeyBundlePayload = synchronized(monitor) {
         require(peerUserId > 0) { "Peer MAX user ID must be positive" }
-        val key = "outgoing.public-bundle." + peerUserId
+        val key = "outgoing.public-bundle." + requireLocalUserId() + "." + peerUserId
         val cached = readBytes(key)
         if (cached != null) {
             SignalPreKeyBundlePayload.fromJson(String(cached, Charsets.UTF_8))
@@ -463,27 +489,45 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
     /** Mark a 1:1 MAX dialog as secure only after its Signal session was established. */
     fun bindSecureChat(
         chatId: Long,
+        localUserId: Long,
         peerUserId: Long,
         deviceId: Int
     ) = synchronized(monitor) {
+        require(localUserId == requireLocalUserId()) { "Secure chat belongs to another local account" }
         require(chatId != 0L) { "Saved messages cannot be an E2EE conversation" }
         require(peerUserId > 0) { "Peer MAX user ID must be positive" }
         require(deviceId in 1..127) { "Signal device ID must be between 1 and 127" }
-        val encoded = ByteBuffer.allocate(12).putLong(peerUserId).putInt(deviceId).array()
+        val encoded =
+            ByteBuffer.allocate(20)
+                .putLong(localUserId)
+                .putLong(peerUserId)
+                .putInt(deviceId)
+                .array()
         writeBytes("secure-chat." + chatId, encoded)
     }
 
-    /** True even when the stored session is damaged/missing: callers must fail closed. */
-    fun isSecureChat(chatId: Long): Boolean =
-        preferences.contains("secure-chat." + chatId)
+    /**
+     * A legacy mapping that lacks the local account ID remains fail-closed.
+     * New mappings are active only for the account that explicitly paired them.
+     */
+    fun isSecureChat(chatId: Long): Boolean = synchronized(monitor) {
+        if (!preferences.contains("secure-chat." + chatId)) return@synchronized false
+        val raw = readBytes("secure-chat." + chatId) ?: return@synchronized true
+        if (raw.size != 20) return@synchronized true
+        val storedLocalId = ByteBuffer.wrap(raw).long
+        val activeId = activeLocalUserId ?: return@synchronized true
+        storedLocalId == activeId
+    }
 
     /** Returns the pinned remote identity address for a secure chat, or null if not paired. */
     fun securePeerAddress(chatId: Long): SignalProtocolAddress? = synchronized(monitor) {
         val raw = readBytes("secure-chat." + chatId) ?: return@synchronized null
-        require(raw.size == 12) { "Invalid secure-chat mapping" }
+        require(raw.size == 20) { "Secure chat requires re-pairing with an account-bound mapping" }
         val buffer = ByteBuffer.wrap(raw)
+        val storedLocalId = buffer.long
         val peerId = buffer.long
         val deviceId = buffer.int
+        require(storedLocalId == requireLocalUserId()) { "Secure chat belongs to another local account" }
         require(peerId > 0 && deviceId in 1..127) { "Invalid secure-chat peer mapping" }
         SignalProtocolAddress(peerId.toString(), deviceId)
     }
@@ -505,7 +549,7 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(ciphertextJson.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
-        val prefix = "cached-decrypted-text." + chatId + "."
+        val prefix = "cached-decrypted-text." + requireLocalUserId() + "." + chatId + "."
         writeBytes(prefix + digest, plaintext)
         // Bound storage growth; every cached value remains authenticated/encrypted.
         val keys = preferences.all.keys.filter { it.startsWith(prefix) }.sorted()
@@ -520,7 +564,7 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(ciphertextJson.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
-        readBytes("cached-decrypted-text." + chatId + "." + digest)
+        readBytes("cached-decrypted-text." + requireLocalUserId() + "." + chatId + "." + digest)
     }
 
 }

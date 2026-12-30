@@ -2494,6 +2494,7 @@ class MaxClient(
         dialogParticipantIds.forEach { set -> set.forEach { id -> freq[id] = (freq[id] ?: 0) + 1 } }
         val myId = freq.maxByOrNull { it.value }?.key ?: 0L
         this.myId = myId // parseChat resolves dialog partners against this
+        if (myId > 0L) e2eeController.setLocalUserId(myId)
 
         // Names for the id->name map (dialog titles) and the Contacts page: fetch the
         // dialog partners (and ourselves, for the account card) by id.
