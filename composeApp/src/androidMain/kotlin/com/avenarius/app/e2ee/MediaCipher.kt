@@ -8,16 +8,15 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Authenticated encryption for a complete media payload.
+ * One-shot AES-GCM helper for small payloads and tests.
  *
- * The caller MUST supply a 32-byte content key obtained from an authenticated
- * E2EE session (for example, by encrypting it to each recipient with Signal).
- * This class deliberately does not create, distribute, persist, or wrap keys.
+ * The production attachment path uses [AndroidMediaPipeline] to stream large files
+ * through AES-GCM without materialising the complete payload in a ByteArray.
+ * The caller MUST supply a 32-byte content key obtained from a verified Signal
+ * session. This helper deliberately does not create, distribute, or persist keys.
  *
  * Envelope: ASCII "MXM1" || 12-byte random nonce || AES-GCM ciphertext+tag.
- * Callers must put the filename, MIME type, caption, dimensions and any preview
- * metadata inside [plaintext] before calling [encrypt]; none of those fields
- * should be sent separately in cleartext.
+ * Sensitive metadata must be packaged inside the authenticated plaintext.
  */
 object MediaCipher {
     private const val KEY_BYTES = 32

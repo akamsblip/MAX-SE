@@ -85,7 +85,7 @@ kotlin {
             // WebRTC media stack for voice/video calls (standard Google WebRTC,
             // BSD-licensed — NOT VK's binaries). Native .so per ABI.
             implementation(libs.stream.webrtc.android)
-            // Signal Protocol dependencies; E2EE remains disabled until full integration and tests.
+            // Signal Protocol: experimental text and encrypted-file paths; build and two-device tests still required.
             implementation(libs.signal.libsignal.android)
             implementation(libs.signal.libsignal.client)
         }

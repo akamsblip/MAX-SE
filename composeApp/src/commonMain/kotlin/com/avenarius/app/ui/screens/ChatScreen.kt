@@ -731,7 +731,7 @@ internal fun ChatScreen(
                                         }
                                     val status =
                                         connecting?.lowercase()
-                                            ?: (if (e2eeActive) "🔒 Сквозное шифрование (текст)" else typingText)
+                                            ?: (if (e2eeActive) "🔒 Сквозное шифрование" else typingText)
                                             ?: when {
                                                 isSaved -> "заметки для себя"
                                                 partnerOnline -> "в сети"
