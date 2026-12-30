@@ -292,7 +292,7 @@ internal object AndroidMediaPipeline {
         input
             .trim()
             .replace('/', '_')
-            .replace('\\\\', '_')
+            .replace('\\', '_')
             .filter { it.code >= 0x20 }
             .trim()
             .take(180)

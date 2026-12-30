@@ -3565,7 +3565,10 @@ class MaxClient(
                         require(mediaReferences.map { it.fileId }.distinct().size == mediaReferences.size) {
                             "Duplicate encrypted media references"
                         }
-                        require(outerFileIds.size == mediaReferences.size && outerFileIds.toSet() == mediaReferences.map { it.fileId }.toSet()) {
+                        require(
+                            outerFileIds.size == mediaReferences.size &&
+                                outerFileIds.toSet() == mediaReferences.map { it.fileId }.toSet()
+                        ) {
                             "Encrypted media keys do not match the server attachment list"
                         }
                         decryptedE2EEMedia = mediaReferences
