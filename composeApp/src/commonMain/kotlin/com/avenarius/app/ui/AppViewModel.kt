@@ -14,6 +14,7 @@ import com.avenarius.app.model.CallStatus
 import com.avenarius.app.model.Chat
 import com.avenarius.app.model.ChatFolder
 import com.avenarius.app.model.DeviceContact
+import com.avenarius.app.model.E2EEMediaKind
 import com.avenarius.app.model.FileAttach
 import com.avenarius.app.model.MaxLink
 import com.avenarius.app.model.MediaAttach
@@ -25,6 +26,7 @@ import com.avenarius.app.model.OutAttach
 import com.avenarius.app.model.PendingAttach
 import com.avenarius.app.model.PickedKind
 import com.avenarius.app.model.PickedMedia
+import com.avenarius.app.model.PreparedE2EEMedia
 import com.avenarius.app.model.Poll
 import com.avenarius.app.model.Reaction
 import com.avenarius.app.model.RecordedVoice
@@ -3050,10 +3052,6 @@ class AppViewModel(
         val chat = _state.value.currentChat ?: return
         val myId = _state.value.account?.userId ?: return
         if (items.isEmpty()) return
-        if (e2eeController.isSecureChat(chat.id)) {
-            _state.update { it.copy(notice = "Медиа в E2EE-диалоге заблокировано до шифрования загрузок и метаданных") }
-            return
-        }
         val replyToId = _state.value.replyingTo?.id
         // A message can only carry so many attachments (the official client caps it
         // with a server-set `max-attach-count`, 10 by default), so a bigger pick goes
@@ -3141,10 +3139,6 @@ class AppViewModel(
     private fun sendSolo(recording: SoloRecording) {
         val chat = _state.value.currentChat ?: return
         val myId = _state.value.account?.userId ?: return
-        if (e2eeController.isSecureChat(chat.id)) {
-            _state.update { it.copy(notice = "Голосовые и видео пока заблокированы до шифрования медиа до загрузки") }
-            return
-        }
         val send =
             OutgoingSend(
                 chatId = chat.id,
@@ -3232,9 +3226,6 @@ class AppViewModel(
 
     /** Uploads whatever [send] still needs, then delivers it. */
     private suspend fun performSend(send: OutgoingSend) {
-        check(!e2eeController.isSecureChat(send.chatId)) {
-            "Отправка медиа остановлена: этот диалог уже переведён в E2EE-режим"
-        }
         send.solo?.let { recording ->
             performSoloSend(send, recording)
             return
@@ -3256,15 +3247,46 @@ class AppViewModel(
                     }
                 }
             }
+            var prepared: PreparedE2EEMedia? = null
             try {
                 send.attaches[index] =
-                    when (media.kind) {
-                        PickedKind.PHOTO ->
-                            client.uploadPhoto(media.content, media.fileName, media.mime, onProgress = onProgress)
-                        PickedKind.VIDEO ->
-                            client.uploadVideo(media.content, media.fileName, media.mime, onProgress)
-                        PickedKind.FILE ->
-                            client.uploadFile(media.content, media.fileName, media.mime, onProgress)
+                    if (e2eeController.isSecureChat(send.chatId)) {
+                        val mediaKind =
+                            when (media.kind) {
+                                PickedKind.PHOTO -> E2EEMediaKind.PHOTO
+                                PickedKind.VIDEO -> E2EEMediaKind.VIDEO
+                                PickedKind.FILE -> E2EEMediaKind.FILE
+                            }
+                        prepared =
+                            e2eeController.prepareMediaForUpload(
+                                chatId = send.chatId,
+                                content = media.content,
+                                fileName = media.fileName,
+                                mime = media.mime,
+                                kind = mediaKind,
+                            )
+                        val uploaded =
+                            client.uploadFile(
+                                prepared!!.content,
+                                "attachment.bin",
+                                "application/octet-stream",
+                                onProgress,
+                            )
+                        e2eeController.rememberUploadedMediaKey(
+                            send.chatId,
+                            uploaded.fileId,
+                            prepared!!.localKeyHandle,
+                        )
+                        uploaded.copy(wrappedContentKey = prepared!!.wrappedContentKey)
+                    } else {
+                        when (media.kind) {
+                            PickedKind.PHOTO ->
+                                client.uploadPhoto(media.content, media.fileName, media.mime, onProgress = onProgress)
+                            PickedKind.VIDEO ->
+                                client.uploadVideo(media.content, media.fileName, media.mime, onProgress)
+                            PickedKind.FILE ->
+                                client.uploadFile(media.content, media.fileName, media.mime, onProgress)
+                        }
                     }
                 updatePending(send.chatId, send.cid, index) {
                     it.copy(state = UploadState.DONE, progress = 1f)
@@ -3277,6 +3299,14 @@ class AppViewModel(
                 failed++
                 ratePrompt.recordProblem(nowMillis())
                 updatePending(send.chatId, send.cid, index) { it.copy(state = UploadState.FAILED) }
+            } finally {
+                prepared?.let { item ->
+                    if (send.attaches[index] == null) {
+                        e2eeController.discardPreparedMedia(item)
+                    } else {
+                        item.content.dispose()
+                    }
+                }
             }
         }
         val ready = send.attaches.filterNotNull()
@@ -3339,9 +3369,6 @@ class AppViewModel(
         send: OutgoingSend,
         recording: SoloRecording,
     ) {
-        check(!e2eeController.isSecureChat(send.chatId)) {
-            "Отправка записи остановлена: этот диалог уже переведён в E2EE-режим"
-        }
         updatePending(send.chatId, send.cid, 0) { it.copy(state = UploadState.UPLOADING, progress = 0f) }
         val attach =
             send.soloAttach ?: run {
@@ -3354,8 +3381,32 @@ class AppViewModel(
                         }
                     }
                 }
+                var prepared: PreparedE2EEMedia? = null
                 try {
-                    if (recording.isVideoNote) {
+                    if (e2eeController.isSecureChat(send.chatId)) {
+                        prepared =
+                            e2eeController.prepareMediaForUpload(
+                                chatId = send.chatId,
+                                content = recording.content,
+                                fileName = if (recording.isVideoNote) "video-note.mp4" else "voice.m4a",
+                                mime = if (recording.isVideoNote) "video/mp4" else "audio/mp4",
+                                kind = if (recording.isVideoNote) E2EEMediaKind.VIDEO_NOTE else E2EEMediaKind.VOICE,
+                                durationSeconds = recording.durationSeconds,
+                            )
+                        val uploaded =
+                            client.uploadFile(
+                                prepared!!.content,
+                                "attachment.bin",
+                                "application/octet-stream",
+                                onProgress,
+                            )
+                        e2eeController.rememberUploadedMediaKey(
+                            send.chatId,
+                            uploaded.fileId,
+                            prepared!!.localKeyHandle,
+                        )
+                        uploaded.copy(wrappedContentKey = prepared!!.wrappedContentKey)
+                    } else if (recording.isVideoNote) {
                         client.uploadVideoNote(recording.content, recording.durationSeconds, onProgress)
                     } else {
                         client.uploadVoice(recording.content, recording.durationSeconds, onProgress)
@@ -3365,6 +3416,14 @@ class AppViewModel(
                 } catch (e: Throwable) {
                     markPendingFailed(send.chatId, send.cid)
                     throw e
+                } finally {
+                    prepared?.let { item ->
+                        if (send.soloAttach == null) {
+                            e2eeController.discardPreparedMedia(item)
+                        } else {
+                            item.content.dispose()
+                        }
+                    }
                 }
             }
         // Kept, so a retry after a failed send doesn't upload the clip again.
@@ -3535,8 +3594,8 @@ class AppViewModel(
     fun pickShareTarget(chat: Chat) {
         val media = _state.value.sharePending
         val fwd = _state.value.forwarding
-        if (e2eeController.isSecureChat(chat.id) && (media.isNotEmpty() || fwd.isNotEmpty())) {
-            _state.update { it.copy(notice = "Медиа и пересылка пока заблокированы в E2EE-диалоге") }
+        if (e2eeController.isSecureChat(chat.id) && fwd.isNotEmpty()) {
+            _state.update { it.copy(notice = "Пересылка в E2EE-диалог отключена: MAX использует ссылку на исходное сообщение") }
             return
         }
         _state.update { it.copy(sharePending = emptyList(), forwarding = emptyList(), stagedMedia = media) }
@@ -3653,34 +3712,66 @@ class AppViewModel(
         if (file.fileId in _state.value.downloadingFiles) return
         val msgId = message.id?.toLongOrNull() ?: return
         launchBusyless {
-            _state.value.downloadedFiles[file.fileId]?.let { existing ->
-                if (openDownloadedFile(existing, file.name)) return@launchBusyless
-                // Gone from the device (cleared Downloads, moved, revoked): forget it
-                // and fetch again, rather than leaving a button that does nothing.
-                forgetDownloadedFile(file.fileId)
+            val secureMedia = message.e2eeMedia.firstOrNull { it.fileId == file.fileId }
+            if (message.e2ee && secureMedia == null) {
+                error("У защищённого вложения отсутствует проверенный ключ")
+            }
+            if (!message.e2ee) {
+                _state.value.downloadedFiles[file.fileId]?.let { existing ->
+                    if (openDownloadedFile(existing, file.name)) return@launchBusyless
+                    // Gone (the user cleared their Downloads, say) — forget it
+                    // and fetch again, rather than leaving a button that does nothing.
+                    forgetDownloadedFile(file.fileId)
+                }
             }
             _state.update { it.copy(downloadingFiles = it.downloadingFiles + (file.fileId to 0f)) }
             try {
                 val url =
                     client.getFileUrl(message.chatId, msgId, file.fileId)
                         ?: error("Не удалось получить ссылку на файл")
-                // Progress goes to the row in the message; the platform stays quiet
-                // (no toast) so it doesn't cover the very indicator it duplicates.
-                val reference =
-                    downloadToDevice(url, file.name, "application/octet-stream") { fraction ->
-                        _state.update { st ->
-                            val shown = st.downloadingFiles[file.fileId] ?: 0f
-                            if (fraction - shown >= PROGRESS_STEP || fraction >= 1f) {
-                                st.copy(downloadingFiles = st.downloadingFiles + (file.fileId to fraction))
-                            } else {
-                                st
-                            }
+                val progress: (Float) -> Unit = { fraction ->
+                    _state.update { st ->
+                        val shown = st.downloadingFiles[file.fileId] ?: 0f
+                        if (fraction - shown >= PROGRESS_STEP || fraction >= 1f) {
+                            st.copy(downloadingFiles = st.downloadingFiles + (file.fileId to fraction))
+                        } else {
+                            st
                         }
                     }
-                if (reference != null) {
-                    val refs = _state.value.downloadedFiles + (file.fileId to reference)
-                    cache.saveDownloadedFiles(refs)
-                    _state.update { it.copy(downloadedFiles = refs) }
+                }
+                if (message.e2ee && secureMedia != null) {
+                    val decrypted =
+                        e2eeController.downloadAndDecryptMedia(
+                            chatId = message.chatId,
+                            fileId = file.fileId,
+                            url = url,
+                            wrappedContentKey = secureMedia.wrappedContentKey,
+                            onProgress = progress,
+                        )
+                    try {
+                        val reference =
+                            saveMediaContentToDevice(
+                                content = decrypted.content,
+                                fileName = decrypted.fileName,
+                                mime = decrypted.mime,
+                                onProgress = progress,
+                            )
+                        if (reference != null && !openDownloadedFile(reference, decrypted.fileName)) {
+                            _state.update { it.copy(notice = "Файл расшифрован и сохранён в «Загрузки»") }
+                        } else if (reference == null) {
+                            _state.update { it.copy(notice = "Файл расшифрован и сохранён в «Загрузки»") }
+                        }
+                    } finally {
+                        decrypted.content.dispose()
+                    }
+                } else {
+                    // Ordinary MAX files remain on the existing non-E2EE path.
+                    val reference = downloadToDevice(url, file.name, "application/octet-stream", progress)
+                    if (reference != null) {
+                        val refs = _state.value.downloadedFiles + (file.fileId to reference)
+                        cache.saveDownloadedFiles(refs)
+                        _state.update { it.copy(downloadedFiles = refs) }
+                    }
                 }
             } finally {
                 _state.update { it.copy(downloadingFiles = it.downloadingFiles - file.fileId) }
