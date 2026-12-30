@@ -1,20 +1,42 @@
 # MAX SE media E2EE status
 
-MediaCipher is an Android AES-256-GCM primitive for complete packaged media payloads. It is not connected to the live MAX upload or download pipeline. Media and file transfers remain blocked in E2EE chats.
+**The Android source now connects media encryption to the MAX file upload/download path for manually paired one-to-one E2EE chats. It is still experimental: no successful APK build, two-device interoperability test, captured network audit, or independent security review has been completed.**
 
-## Cryptographic building blocks
+## Send path
 
-- Generate a fresh random 32-byte content key for every media object with MediaCipher.newContentKey(). Never reuse a content key for another attachment.
-- Encrypt the entire packaged payload with AES-256-GCM (MXM1 magic/version, 96-bit nonce, 128-bit tag).
-- Wrap the content key for the intended peer with SignalProtocolEngine.encryptMediaContentKey(). The recipient unwraps it with decryptMediaContentKey() using the established Signal session.
-- Package media bytes and every sensitive field together before encryption: original filename, MIME type, caption, dimensions, duration, thumbnails, previews, waveform, and any attachment-specific metadata.
-- Upload only the authenticated ciphertext envelope. The media key must never be sent to MAX or stored in plaintext.
-- Any missing key, unsupported format, parse error, tag failure, or identity change must fail closed. No plaintext fallback.
+1. The client creates a fresh cryptographically random 32-byte AES content key for each media object.
+2. The original media bytes and sensitive metadata are streamed into an app-private temporary file and encrypted using AES-256-GCM.
+3. The authenticated plaintext inside the encrypted envelope contains the original filename, MIME type, media kind (photo/video/file/voice/video-note), duration, chat ID and original size, followed by the original media bytes.
+4. The random content key is encrypted to the peer through the established Signal session.
+5. The encrypted object is uploaded through MAX's generic FILE upload path using a generic filename and MIME type. The MAX message body contains the Signal-encrypted wrapped key and opaque server file ID.
+6. The sender's copy of the content key is stored under the Android Keystore-encrypted local Signal store.
 
-## Important size limit
+## Receive path
 
-The current primitive buffers the entire object in a ByteArray. Do not use it for large videos/files. A streaming/chunked design needs reviewed unique per-chunk nonces or derived subkeys, sequence binding, authenticated chunk ordering, and authenticated final metadata.
+1. The E2EE message is decrypted and its file IDs are matched against the outer MAX FILE attachment list.
+2. On demand, the client obtains the file URL and downloads ciphertext over HTTPS to app-private cache.
+3. The content key is loaded locally (for the sender's own upload) or unwrapped from the Signal envelope (for the receiver).
+4. AES-GCM authenticates the complete encrypted object. The chat ID, media metadata and original size are checked.
+5. Only after authentication succeeds is the original file reconstructed and copied to the user's Downloads. Decrypted temporary files are deleted after saving or on the next startup if the process was killed.
 
-## Remaining integration
+## What MAX can see
 
-Before enabling media in E2EE chats, intercept every upload and download route, ensure the actual raw file bytes are encrypted before leaving the device, keep all metadata inside the encrypted package, deliver the per-file key to each recipient through Signal, decrypt and verify before writing to the media cache or preview pipeline, and test large files and interrupted/reordered chunks. Until then, attachments stay disabled in protected conversations.
+MAX sees a generic FILE attachment, file ID, attachment count, ciphertext size, timestamps, sender/recipient IDs, chat ID and ordinary delivery/read metadata. It does not receive the original filename, MIME type, media kind, duration, content key, caption, or original media bytes in the clear.
+
+The server can still infer approximate original size from ciphertext size and can correlate timing and participants. No traffic-analysis resistance is claimed.
+
+## UI and format limitations
+
+E2EE media currently appears as a generic file row. It is not rendered as an inline photo/video tile and voice/video notes are not played inline. Opening the row downloads, authenticates, decrypts and saves the original file. Uploads and downloads use a whole-file AES-GCM envelope streamed through bounded buffers; they are not resumable or chunked. Interrupted transfers restart from the beginning.
+
+## Failure behaviour
+
+A missing Signal session, missing wrapped key, mismatched file ID, invalid metadata, wrong chat ID, truncated envelope, invalid GCM tag, or non-HTTPS download URL must fail closed. There is no plaintext fallback. Unsupported attachment paths (stickers, polls, bots, reactions, forwarding, groups, multi-device and ordinary calls) remain blocked in E2EE chats.
+
+## Still required
+
+- A successful Android build and tests.
+- Two-device pairing and bidirectional text/media interoperability.
+- Captured traffic review proving that MAX and its CDN receive ciphertext only.
+- Tests for wrong keys, tampered metadata, altered file IDs, duplicate/reordered messages, retries, cancellation, low storage, process death and large media.
+- Independent cryptographic/security review before making a production security claim.
