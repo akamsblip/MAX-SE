@@ -2710,6 +2710,9 @@ class MaxClient(
                 val encryptedContent =
                     buildJsonObject {
                         put("version", 1)
+                        put("chatId", chatId)
+                        put("senderId", myId)
+                        put("recipientId", chatId xor myId)
                         put("text", text)
                         put("elements", spans.toElements())
                         replyToId?.let { put("replyToId", it) }
@@ -2871,6 +2874,9 @@ class MaxClient(
                 val encryptedContent =
                     buildJsonObject {
                         put("version", 1)
+                        put("chatId", chatId)
+                        put("senderId", myId)
+                        put("recipientId", chatId xor myId)
                         put("text", text)
                         put("elements", spans?.toElements() ?: buildJsonArrayEmpty())
                     }
@@ -3480,6 +3486,27 @@ class MaxClient(
                         require(envelope["version"]?.jsonPrimitive?.intOrNullSafe() == 1) {
                             "Unsupported MAX SE text envelope version"
                         }
+                        val envelopeChatId =
+                            envelope["chatId"]?.jsonPrimitive?.longOrNullSafe()
+                                ?: error("Encrypted message has no chat binding")
+                        val envelopeSenderId =
+                            envelope["senderId"]?.jsonPrimitive?.longOrNullSafe()
+                                ?: error("Encrypted message has no sender binding")
+                        val envelopeRecipientId =
+                            envelope["recipientId"]?.jsonPrimitive?.longOrNullSafe()
+                                ?: error("Encrypted message has no recipient binding")
+                        val transportSenderId =
+                            obj["sender"]?.jsonPrimitive?.longOrNullSafe()
+                                ?: error("MAX message has no sender ID")
+                        require(envelopeChatId == chatId) { "Encrypted message belongs to another chat" }
+                        require(envelopeSenderId == transportSenderId) { "Encrypted sender ID does not match MAX transport" }
+                        require(
+                            envelopeSenderId > 0L &&
+                                envelopeRecipientId > 0L &&
+                                (envelopeSenderId xor envelopeRecipientId) == chatId
+                        ) {
+                            "Encrypted participants do not match this 1:1 chat"
+                        }
                         val textValue = envelope["text"]?.jsonPrimitive?.contentOrNullSafe()
                             ?: error("Encrypted message has no text field")
                         val elements = envelope["elements"] as? JsonArray ?: buildJsonArrayEmpty()
@@ -3789,7 +3816,7 @@ class MaxClient(
         val reactions = parseReactions(obj["reactionInfo"]?.jsonObject)
         // A reply carries the quoted message inline under link.message (type REPLY).
         val replyTo =
-            (obj["link"] as? JsonObject)
+            (link as? JsonObject)
                 ?.takeIf { it["type"]?.jsonPrimitive?.contentOrNullSafe() == "REPLY" }
                 ?.get("message")
                 ?.let { it as? JsonObject }
