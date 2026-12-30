@@ -684,6 +684,10 @@ class AppViewModel(
             _state.update { it.copy(notice = "Сквозное шифрование пока доступно только для личных диалогов") }
             return
         }
+        if (state.stagedMedia.isNotEmpty() || outgoing.values.any { it.chatId == chat.id }) {
+            _state.update { it.copy(notice = "Сначала отправьте или удалите все ожидающие медиа в этом чате") }
+            return
+        }
         _state.update {
             it.copy(
                 screen = Screen.E2EE,
@@ -3160,6 +3164,9 @@ class AppViewModel(
 
     /** Uploads whatever [send] still needs, then delivers it. */
     private suspend fun performSend(send: OutgoingSend) {
+        check(!e2eeController.isSecureChat(send.chatId)) {
+            "Отправка медиа остановлена: этот диалог уже переведён в E2EE-режим"
+        }
         send.solo?.let { recording ->
             performSoloSend(send, recording)
             return
@@ -3264,6 +3271,9 @@ class AppViewModel(
         send: OutgoingSend,
         recording: SoloRecording,
     ) {
+        check(!e2eeController.isSecureChat(send.chatId)) {
+            "Отправка записи остановлена: этот диалог уже переведён в E2EE-режим"
+        }
         updatePending(send.chatId, send.cid, 0) { it.copy(state = UploadState.UPLOADING, progress = 0f) }
         val attach =
             send.soloAttach ?: run {
