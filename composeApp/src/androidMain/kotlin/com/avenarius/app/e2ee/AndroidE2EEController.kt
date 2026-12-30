@@ -1,6 +1,7 @@
 package com.avenarius.app.e2ee
 
 import android.content.Context
+import android.util.Base64
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -125,16 +126,14 @@ class AndroidE2EEController(
         val root = envelopeJson.parseToJsonElement(plaintext.decodeToString()).jsonObject
         val media = root["media"]?.jsonArray ?: return
         if (media.isEmpty()) return
-        val address = store.securePeerAddress(chatId)
-            ?: error("Нет проверенной Signal-сессии для этого диалога")
         val seenFileIds = mutableSetOf<Long>()
         media.forEach { element ->
             val entry = element.jsonObject
             val fileId = entry["fileId"]?.jsonPrimitive?.longOrNull
                 ?: error("Encrypted media reference has no file ID")
-            val wrappedKey = entry["wrappedContentKey"]?.jsonPrimitive?.content
+            val encodedKey = entry["contentKey"]?.jsonPrimitive?.content
                 ?.takeIf { it.isNotBlank() }
-                ?: error("Encrypted media reference has no wrapped key")
+                ?: error("Encrypted media reference has no content key")
             require(fileId > 0L && seenFileIds.add(fileId)) {
                 "Invalid or duplicate encrypted media file ID"
             }
@@ -142,10 +141,11 @@ class AndroidE2EEController(
             if (cached != null) {
                 cached.fill(0)
             } else {
-                val contentKey = engine.decryptMediaContentKey(
-                    address,
-                    SignalCiphertextPayload.fromJson(wrappedKey),
+                val contentKey = Base64.decode(
+                    encodedKey,
+                    Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
                 )
+                require(contentKey.size == 32) { "Invalid E2EE media content key" }
                 try {
                     store.storeMediaContentKey(chatId, fileId, contentKey)
                 } finally {
@@ -201,7 +201,12 @@ class AndroidE2EEController(
                 ?: error("Нет проверенной Signal-сессии для этого диалога")
             val key = store.promotePendingMediaKey(chatId, fileId, localKeyHandle)
             try {
-                engine.encryptMediaContentKey(address, key).toJson()
+                // The parent body is Signal-encrypted as a whole; the file key is
+                // included inside that body, not sent as a separate ratchet message.
+                Base64.encodeToString(
+                    key,
+                    Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+                )
             } finally {
                 key.fill(0)
             }
@@ -217,18 +222,16 @@ class AndroidE2EEController(
         references: List<E2EEMediaReference>,
     ) {
         synchronized(chatLock(chatId)) {
-            val address = store.securePeerAddress(chatId)
-                ?: error("Нет проверенной Signal-сессии для этого диалога")
             references.forEach { reference ->
                 val cached = store.loadMediaContentKey(chatId, reference.fileId)
                 if (cached != null) {
                     cached.fill(0)
                 } else {
-                    val key =
-                        engine.decryptMediaContentKey(
-                            address,
-                            SignalCiphertextPayload.fromJson(reference.wrappedContentKey),
-                        )
+                    val key = Base64.decode(
+                        reference.contentKey,
+                        Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+                    )
+                    require(key.size == 32) { "Invalid E2EE media content key" }
                     try {
                         store.storeMediaContentKey(chatId, reference.fileId, key)
                     } finally {
@@ -243,20 +246,19 @@ class AndroidE2EEController(
         chatId: Long,
         fileId: Long,
         url: String,
-        wrappedContentKey: String,
+        contentKey: String,
         onProgress: ((Float) -> Unit)?,
     ): DecryptedE2EEMedia {
         val key =
             store.loadMediaContentKey(chatId, fileId)
                 ?: synchronized(chatLock(chatId)) {
-                    val address = store.securePeerAddress(chatId)
-                        ?: error("Нет проверенной Signal-сессии для этого диалога")
-                    engine.decryptMediaContentKey(
-                        address,
-                        SignalCiphertextPayload.fromJson(wrappedContentKey),
-                    ).also { decryptedKey ->
-                        store.storeMediaContentKey(chatId, fileId, decryptedKey)
-                    }
+                    val decodedKey = Base64.decode(
+                        contentKey,
+                        Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+                    )
+                    require(decodedKey.size == 32) { "Invalid E2EE media content key" }
+                    store.storeMediaContentKey(chatId, fileId, decodedKey)
+                    decodedKey
                 }
         try {
             return AndroidMediaPipeline.downloadAndDecrypt(
@@ -270,4 +272,5 @@ class AndroidE2EEController(
             key.fill(0)
         }
     }
+
 }
