@@ -2749,8 +2749,7 @@ class MaxClient(
                         put("elements", if (secureChat) buildJsonArrayEmpty() else spans.toElements())
                         putJsonArray("attaches") {
                             if (secureChat) {
-                                // Only the opaque server file identifier is visible.
-                                // Filename, MIME, kind, duration and the key live inside ciphertext.
+                                // Only opaque file IDs are visible in a protected message.
                                 secureFiles.forEach { file ->
                                     addJsonObject {
                                         put("_type", "FILE")
@@ -2758,67 +2757,60 @@ class MaxClient(
                                     }
                                 }
                             } else {
-                                attaches.forEach { a ->
-                                when (a) {
-                                    is OutAttach.Photo ->
-                                        addJsonObject {
-                                            put("_type", "PHOTO")
-                                            put("photoToken", a.token)
-                                        }
-                                    is OutAttach.Video ->
-                                        addJsonObject {
-                                            put("_type", "VIDEO")
-                                            put("videoId", a.videoId)
-                                            put("token", a.token)
-                                        }
-                                    is OutAttach.File ->
-                                        addJsonObject {
-                                            put("_type", "FILE")
-                                            put("fileId", a.fileId)
-                                        }
-                                    is OutAttach.VideoNote ->
-                                        addJsonObject {
-                                            // Same VIDEO attach as a plain video; `videoType`
-                                            // is what makes it a round message. The value is
-                                            // inferred from the upload media types (0 VIDEO,
-                                            // 1 VIDEO_MESSAGE) — the attach enum's own numbers
-                                            // aren't recoverable from the official client.
-                                            put("_type", "VIDEO")
-                                            put("token", a.token)
-                                            put("videoType", VIDEO_TYPE_VIDEO_NOTE)
-                                            if (a.durationSeconds > 0) put("duration", a.durationSeconds * 1000L)
-                                        }
-                                    // A new poll: no pollId (that is only for edits), answers as their text alone.
-                                    is OutAttach.Poll ->
-                                        addJsonObject {
-                                            put("_type", "POLL")
-                                            put("title", a.title)
-                                            putJsonArray("answers") { a.answers.forEach { t -> addJsonObject { put("text", t) } } }
-                                            put("settings", a.settings)
-                                        }
-                                    // Only the id: the official serializer writes nothing else.
-                                    is OutAttach.Sticker ->
-                                        addJsonObject {
-                                            put("_type", "STICKER")
-                                            put("stickerId", a.stickerId)
-                                        }
-                                    is OutAttach.Voice ->
-                                        addJsonObject {
-                                            // Shape per the official client's audio attach:
-                                            // the upload token stands in for an audioId on
-                                            // a fresh recording. `wave` is optional there
-                                            // and omitted here — it is a raw byte array in
-                                            // the protocol, and we have no confirmation of
-                                            // how it survives this transport.
-                                            put("_type", "AUDIO")
-                                            put("token", a.token)
-                                            // Milliseconds, matching what the server sends us.
-                                            if (a.durationSeconds > 0) put("duration", a.durationSeconds * 1000L)
-                                        }
+                                attaches.forEach { attach ->
+                                    when (attach) {
+                                        is OutAttach.Photo ->
+                                            addJsonObject {
+                                                put("_type", "PHOTO")
+                                                put("photoToken", attach.token)
+                                            }
+                                        is OutAttach.Video ->
+                                            addJsonObject {
+                                                put("_type", "VIDEO")
+                                                put("videoId", attach.videoId)
+                                                put("token", attach.token)
+                                            }
+                                        is OutAttach.File ->
+                                            addJsonObject {
+                                                put("_type", "FILE")
+                                                put("fileId", attach.fileId)
+                                            }
+                                        is OutAttach.VideoNote ->
+                                            addJsonObject {
+                                                put("_type", "VIDEO")
+                                                put("token", attach.token)
+                                                put("videoType", VIDEO_TYPE_VIDEO_NOTE)
+                                                if (attach.durationSeconds > 0) {
+                                                    put("duration", attach.durationSeconds * 1000L)
+                                                }
+                                            }
+                                        is OutAttach.Poll ->
+                                            addJsonObject {
+                                                put("_type", "POLL")
+                                                put("title", attach.title)
+                                                putJsonArray("answers") {
+                                                    attach.answers.forEach { answer ->
+                                                        addJsonObject { put("text", answer) }
+                                                    }
+                                                }
+                                                put("settings", attach.settings)
+                                            }
+                                        is OutAttach.Sticker ->
+                                            addJsonObject {
+                                                put("_type", "STICKER")
+                                                put("stickerId", attach.stickerId)
+                                            }
+                                        is OutAttach.Voice ->
+                                            addJsonObject {
+                                                put("_type", "AUDIO")
+                                                put("token", attach.token)
+                                                if (attach.durationSeconds > 0) {
+                                                    put("duration", attach.durationSeconds * 1000L)
+                                                }
+                                            }
                                     }
                                 }
                             }
-                        }
                         }
                         // A reply carries a link: {type:"REPLY", messageId} (per maxplus).
                         // messageId MUST be a NUMBER — sending it as a string makes the
