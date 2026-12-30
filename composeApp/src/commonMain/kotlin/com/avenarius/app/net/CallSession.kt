@@ -37,6 +37,8 @@ class CallSession(
     private val api: MaxApi,
     private val nowMs: () -> Long,
     private val httpFactory: () -> HttpClient = ::createHttpClient,
+    /** Chats protected by the text-only Signal transport must not use MAX's unencrypted calls. */
+    private val isSecureChat: (Long) -> Boolean = { false },
 ) {
     // Swallow stray failures: an uncaught exception in a plain scope goes to the
     // thread's default handler and, on Android, kills the process mid-call.
@@ -99,7 +101,7 @@ class CallSession(
         peerName: String? = null,
         peerAvatarUrl: String? = null,
     ) {
-        if (_state.value != null) return
+        if (isSecureChat(chatId) || _state.value != null) return
         val kind = if (isVideo) CallKind.VIDEO else CallKind.AUDIO
         _state.value =
             CallState(
@@ -130,6 +132,14 @@ class CallSession(
         peerName: String? = null,
         peerAvatarUrl: String? = null,
     ) {
+        if (isSecureChat(call.chatId)) {
+            scope.launch {
+                runCatching {
+                    api.hangupCall(call.conversationId, "REJECTED", call.callerId)
+                }
+            }
+            return
+        }
         if (_state.value != null) return
         pendingIncoming = call
         val known = peerInfo.remove(call.conversationId)

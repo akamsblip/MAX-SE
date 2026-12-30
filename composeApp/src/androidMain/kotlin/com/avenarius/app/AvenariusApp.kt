@@ -52,7 +52,12 @@ object Session {
         prefs = Prefs(AndroidStorage(context.applicationContext))
         e2eeController = AndroidE2EEController(context.applicationContext)
         client = MaxClient(e2eeController)
-        callSession = CallSession(client, System::currentTimeMillis)
+        callSession =
+            CallSession(
+                client,
+                System::currentTimeMillis,
+                isSecureChat = e2eeController::isSecureChat,
+            )
     }
 }
 
