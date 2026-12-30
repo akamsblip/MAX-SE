@@ -2500,7 +2500,7 @@ class MaxClient(
         val rankedParticipants = freq.entries.sortedByDescending { it.value }
         val verifiedLocalId =
             rankedParticipants.firstOrNull()
-                ?.takeIf { rankedParticipants.size == 1 || it.value > rankedParticipants[1].value }
+                ?.takeIf { rankedParticipants.size > 1 && it.value > rankedParticipants[1].value }
                 ?.key
         if (verifiedLocalId != null && verifiedLocalId > 0L) {
             e2eeController.setLocalUserId(verifiedLocalId)

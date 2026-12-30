@@ -688,16 +688,23 @@ class AppViewModel(
             _state.update { it.copy(notice = "Сначала отправьте или удалите все ожидающие медиа в этом чате") }
             return
         }
+        val localFingerprint = runCatching { e2eeController.localIdentityFingerprint() }.getOrNull()
+        val secure = e2eeController.isSecureChat(chat.id)
         _state.update {
             it.copy(
                 screen = Screen.E2EE,
                 e2eeChatId = chat.id,
-                e2eeLocalFingerprint = runCatching { e2eeController.localIdentityFingerprint() }.getOrNull(),
+                e2eeLocalFingerprint = localFingerprint,
                 e2eeLocalBundle = null,
                 e2eePeerFingerprint = runCatching { e2eeController.peerIdentityFingerprint(chat.id) }.getOrNull(),
-                e2eeSecure = e2eeController.isSecureChat(chat.id),
+                e2eeSecure = secure,
                 notice = null,
-                error = null,
+                error =
+                    if (localFingerprint == null && !secure) {
+                        "MAX пока не смог однозначно определить ID этого аккаунта по списку личных диалогов. Сопряжение отключено."
+                    } else {
+                        null
+                    },
             )
         }
         if (myId <= 0L) _state.update { it.copy(error = "Не удалось определить ID аккаунта MAX") }
