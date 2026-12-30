@@ -9,7 +9,7 @@
 - The Android client creates public PQXDH pre-key bundles. Private pre-key records remain on the originating device. Bundle exchange is manual; no MAX-server key directory is used.
 - Peer identity is not trusted on first use. Each participant must exchange a public bundle and compare the entire libsignal identity-key hex fingerprint through a separate trusted channel. The shown fingerprint is not Signal's numeric safety number.
 - SignalProtocolEngine establishes Signal sessions and encrypts/decrypts Signal ciphertext envelopes.
-- MaxClient sends text, formatting, reply reference, and Signal-wrapped media-key references inside one versioned Signal envelope. The MAX transport receives MAXSE1 plus ciphertext; it does not receive text, formatting, original filename, original MIME type, original media type, duration, or the media key.
+- MaxClient sends text, formatting, reply reference, and media content-key references inside one versioned Signal envelope. The MAX transport receives MAXSE1 plus ciphertext; it does not receive text, formatting, original filename, original MIME type, original media type, duration, or the media key.
 - Incoming envelopes are decrypted and validated before normal message models are created. Chat ID, sender, recipient, and the correspondence between encrypted media references and outer opaque FILE IDs are checked. Decryption/validation failures and plaintext messages in a paired chat are hidden; there is no plaintext fallback.
 - Text edits use the same encrypted envelope route.
 - Media (photo, video, document/file, voice recording, and video note) is encrypted locally before upload. A fresh random 256-bit content key is generated per object. The original content and metadata are packaged inside an AES-256-GCM envelope (MXM1 + nonce + authenticated ciphertext). Only after the ciphertext upload succeeds and MAX returns a file ID is the key wrapped for the peer using a Signal session and embedded in the encrypted message envelope.
@@ -48,7 +48,7 @@ The current implementation relies on a custom MAXSE1 content prefix inside the M
 
 ## Local data and visible metadata
 
-Signal protocol records, wrapped media keys, sender-side media keys, and the local decrypted-text cache are stored in private SharedPreferences encrypted with Android Keystore AES-256-GCM. The Signal preferences file is excluded from cloud backup and device-to-device transfer because the non-exportable Keystore key cannot be transferred with it. Local media temp files are kept in app-private cache and old maxse_* files are removed at startup.
+Signal protocol records, media content keys, sender-side media keys, and the local decrypted-text cache are stored in private SharedPreferences encrypted with Android Keystore AES-256-GCM. The Signal preferences file is excluded from cloud backup and device-to-device transfer because the non-exportable Keystore key cannot be transferred with it. Local media temp files are kept in app-private cache and old maxse_* files are removed at startup.
 
 MAX can still observe account IDs, chat IDs, sender/recipient relationships, timestamps, message sizes, ciphertext file sizes, generic FILE attachment counts/IDs, delivery/read information, and that a protected chat is active. This implementation does not provide traffic-analysis resistance or hide timing and size.
 
