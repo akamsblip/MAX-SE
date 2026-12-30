@@ -12,7 +12,9 @@ In a paired E2EE dialog, text, formatting, and reply references are packed into 
 - Text edits (encrypted in the same envelope scheme).
 - Serialized Signal identity/session/pre-key/record state at rest, encrypted with Android Keystore AES-256-GCM.
 - Background notification previews and chat-list previews are replaced with a generic lock label.
-- Search requests that would send plaintext terms to MAX are blocked for protected chats; global message search is disabled when any known protected chat is present.
+- Search requests and typing indicators that would send plaintext/search activity metadata to MAX are blocked for protected chats; global message search is disabled when any known protected chat is present.
+- Ordinary MAX call signaling is not protected by the text Signal session. Outgoing calls are blocked and incoming calls are rejected in protected chats.
+- Signal state and message cache are namespaced per MAX account. Pairing is disabled if the local account ID cannot be inferred unambiguously.
 
 ## What is deliberately blocked or still unsupported
 
@@ -30,7 +32,7 @@ First-contact identities are never accepted automatically. Both participants mus
 
 ## Visible metadata
 
-MAX can still observe account IDs, chat IDs, sender/recipient relationships, timestamps, message sizes, delivery/read metadata, and other transport-level activity. This implementation does not provide traffic-analysis resistance.
+MAX can still observe account IDs, chat IDs, sender/recipient relationships, timestamps, message sizes, delivery/read metadata, and other transport-level activity. Old call-history metadata may remain visible. This implementation does not provide traffic-analysis resistance.
 
 ## Required before a security claim
 

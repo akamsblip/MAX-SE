@@ -3493,7 +3493,11 @@ class MaxClient(
                                 ?.let { replyId ->
                                     putJsonObject("link") {
                                         put("type", "REPLY")
-                                        put("messageId", replyId)
+                                        putJsonObject("message") {
+                                            put("id", replyId)
+                                            put("sender", 0)
+                                            put("text", "Сообщение")
+                                        }
                                     }
                                 }
                         }

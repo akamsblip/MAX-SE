@@ -13,7 +13,9 @@
 - Incoming messages are decrypted before conversion to the normal message model. Decryption failures and plaintext messages in a paired chat are hidden; there is no plaintext fallback.
 - Text edits use the same encrypted envelope route.
 - Session ratchet operations are serialized per conversation. Decrypted message material is cached locally inside the same Keystore-protected store so own echoes and already-processed history can be rendered without trying to decrypt an old ratchet message again.
-- Chat previews and background notifications use a generic encrypted-message label. Search requests are not sent to MAX for protected conversations; global message search is disabled when any known protected dialog exists.
+- Chat previews and background notifications use a generic encrypted-message label. Search requests and typing indicators are not sent to MAX for protected conversations; global message search is disabled when any known protected dialog exists.
+- MAX's ordinary call signaling is not part of this Signal text session. Outgoing calls are blocked and incoming calls are automatically rejected in protected chats; call history/transport metadata may still exist outside the protected text route.
+- Signal records and message-cache files are account-scoped. E2EE pairing fails closed when the client cannot unambiguously infer the current MAX account ID from its conversation list.
 - The UI includes a manual public-bundle export/import flow and full-fingerprint confirmation.
 
 ## Strictly blocked / not implemented
@@ -38,7 +40,7 @@ The current implementation relies on a custom MAXSE1 content prefix inside the M
 
 Signal protocol records and the local decrypted-text cache are stored in private SharedPreferences encrypted with Android Keystore AES-256-GCM. The Signal preferences file is excluded from cloud backup and device-to-device transfer because the non-exportable Keystore key cannot be transferred with it. The encrypted local message cache is bounded to 5,000 ciphertext-keyed entries per conversation; old messages outside that cache may not be re-decryptable from history after their ratchet state has advanced.
 
-Some metadata remains visible to MAX: sender/recipient account IDs, chat IDs, timestamps, message sizes, delivery/read information, and that a protected chat is active. Typing indicators and ordinary transport metadata may also remain visible. Do not assume traffic-analysis resistance.
+Some metadata remains visible to MAX: sender/recipient account IDs, chat IDs, timestamps, message sizes, delivery/read information, and that a protected chat is active. Ordinary transport metadata and previous call-history entries may also remain visible. Typing notifications are suppressed by this client in protected chats. Do not assume traffic-analysis resistance.
 
 ## Outstanding release gates
 

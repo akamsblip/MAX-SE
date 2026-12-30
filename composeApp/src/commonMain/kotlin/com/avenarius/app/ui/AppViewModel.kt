@@ -1502,7 +1502,7 @@ class AppViewModel(
         chatId: Long,
         text: String,
     ) {
-        if (text.isBlank() || _state.value.demoMode) return
+        if (text.isBlank() || _state.value.demoMode || e2eeController.isSecureChat(chatId)) return
         val now = nowMillis()
         if (chatId == lastTypingChatId && now - lastTypingSentAt < TYPING_SEND_INTERVAL_MS) return
         lastTypingChatId = chatId
