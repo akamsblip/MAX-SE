@@ -40,7 +40,14 @@ data class CachedSession(
  */
 class AppCache(
     private val storage: AppStorage,
+    /** Null for legacy/test callers; production supplies the currently signed-in MAX account ID. */
+    private val currentUserId: (() -> Long?)? = null,
 ) {
+    private fun accountKey(base: String): String? {
+        val provider = currentUserId ?: return base
+        val userId = provider()?.takeIf { it > 0L } ?: return null
+        return "${base}_${userId}"
+    }
     // Unknown keys are ignored so a snapshot written by an older build still loads
     // after a model gains a field.
     private val json =
@@ -69,15 +76,17 @@ class AppCache(
 
     /** Every saved draft, keyed by chat id. */
     fun drafts(): Map<Long, String> {
-        val raw = storage.getString(KEY_DRAFTS) ?: return emptyMap()
+        val key = accountKey(KEY_DRAFTS) ?: return emptyMap()
+        val raw = storage.getString(key) ?: return emptyMap()
         return runCatching { json.decodeFromString<Map<Long, String>>(raw) }.getOrDefault(emptyMap())
     }
 
     /** Replaces the whole draft set (blank drafts are dropped rather than stored). */
     fun saveDrafts(drafts: Map<Long, String>) {
+        val key = accountKey(KEY_DRAFTS) ?: return
         val kept = drafts.filterValues { it.isNotBlank() }
         runCatching {
-            storage.putString(KEY_DRAFTS, if (kept.isEmpty()) null else json.encodeToString(kept))
+            storage.putString(key, if (kept.isEmpty()) null else json.encodeToString(kept))
         }
     }
 
@@ -88,13 +97,15 @@ class AppCache(
      * reference. Lets a message offer "open" instead of "download" across restarts.
      */
     fun downloadedFiles(): Map<Long, String> {
-        val raw = storage.getString(KEY_DOWNLOADS) ?: return emptyMap()
+        val key = accountKey(KEY_DOWNLOADS) ?: return emptyMap()
+        val raw = storage.getString(key) ?: return emptyMap()
         return runCatching { json.decodeFromString<Map<Long, String>>(raw) }.getOrDefault(emptyMap())
     }
 
     fun saveDownloadedFiles(refs: Map<Long, String>) {
+        val key = accountKey(KEY_DOWNLOADS) ?: return
         runCatching {
-            storage.putString(KEY_DOWNLOADS, if (refs.isEmpty()) null else json.encodeToString(refs))
+            storage.putString(key, if (refs.isEmpty()) null else json.encodeToString(refs))
         }
     }
 
@@ -106,8 +117,13 @@ class AppCache(
     /** Drops everything this cache owns, drafts included. Used on logout. */
     fun clearAll() {
         storage.putString(KEY_SESSION, null)
-        storage.putString(KEY_DRAFTS, null)
-        storage.putString(KEY_DOWNLOADS, null)
+        accountKey(KEY_DRAFTS)?.let { storage.putString(it, null) }
+        accountKey(KEY_DOWNLOADS)?.let { storage.putString(it, null) }
+        // Clear the pre-account-scoping keys left by older versions.
+        if (currentUserId != null) {
+            storage.putString(KEY_DRAFTS, null)
+            storage.putString(KEY_DOWNLOADS, null)
+        }
     }
 
     /**
@@ -116,7 +132,7 @@ class AppCache(
      * included, so treat it as an indication rather than a disk measurement.
      */
     fun sizeBytes(): Long =
-        listOf(KEY_SESSION, KEY_DRAFTS, KEY_DOWNLOADS)
+        listOfNotNull(KEY_SESSION, accountKey(KEY_DRAFTS), accountKey(KEY_DOWNLOADS))
             .sumOf { key ->
                 storage
                     .getString(key)

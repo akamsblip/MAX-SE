@@ -461,7 +461,7 @@ class AppViewModel(
     // The client is app-scoped (shared with the background service), so the
     // ViewModel must NOT create or tear it down — it's injected.
     realClient: MaxApi,
-    private val cache: AppCache = AppCache(prefs.storage),
+    private val cache: AppCache = AppCache(prefs.storage) { prefs.userId },
     private val messageCache: MessageCache = MessageCache(prefs.storage),
     /** Pause before re-sending a recording the server wasn't ready for; 0 in tests. */
     private val voiceSendRetryDelayMs: Long = VOICE_SEND_RETRY_DELAY_MS,
