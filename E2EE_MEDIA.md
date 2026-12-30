@@ -15,7 +15,7 @@
 
 1. The E2EE message is decrypted and its file IDs are matched against the outer MAX FILE attachment list.
 2. On demand, the client obtains the file URL and downloads ciphertext over HTTPS to app-private cache.
-3. The content key is loaded locally (for the sender's own upload) or unwrapped from the Signal envelope (for the receiver).
+3. The receiver unwraps and stores the file key while parsing the Signal-encrypted parent message, so the ratchet's bounded skipped-message-key cache cannot evict an unopened attachment key. The sender loads its own local Keystore-protected copy.
 4. AES-GCM authenticates the complete encrypted object. The chat ID, media metadata and original size are checked.
 5. Only after authentication succeeds is the original file reconstructed and copied to the user's Downloads. Decrypted temporary files are deleted after saving or on the next startup if the process was killed.
 

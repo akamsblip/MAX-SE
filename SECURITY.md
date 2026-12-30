@@ -8,7 +8,7 @@ The Android client now contains an experimental Signal Protocol route for manual
 
 - Text, formatting spans and reply references inside Signal ciphertext.
 - Media bytes and original filename, MIME type, media kind, duration, and original size inside an AES-256-GCM encrypted file envelope.
-- A fresh per-file content key wrapped to the recipient using the Signal session.
+- A fresh per-file content key wrapped to the recipient using the Signal session and unwrapped when the parent message is parsed, not delayed until the user taps the attachment.
 - Local Signal identities, sessions, prekeys, media content keys, and decrypted-text cache using Android Keystore encryption at rest.
 - Downloaded media is authenticated before the original bytes are saved to Downloads. Plaintext temp files are app-private and cleaned after completion or at next startup after a process crash.
 - Chat previews and background notifications use a generic encrypted-message label. Search and typing indicators that would send plaintext/search activity metadata to MAX are blocked for protected chats.
