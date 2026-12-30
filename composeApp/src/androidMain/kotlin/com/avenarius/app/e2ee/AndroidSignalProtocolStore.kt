@@ -110,20 +110,27 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
         return cipher.doFinal(encrypted)
     }
 
+    /** Every protocol record is isolated by the currently active MAX account. */
+    private fun accountPrefix(): String = "account." + requireLocalUserId() + "."
+
+    private fun scopedName(name: String): String = accountPrefix() + name
+
     private fun readBytes(name: String): ByteArray? {
-        val value = preferences.getString(name, null) ?: return null
-        return open(name, value)
+        val storageName = scopedName(name)
+        val value = preferences.getString(storageName, null) ?: return null
+        return open(storageName, value)
     }
 
     private fun writeBytes(name: String, value: ByteArray) {
-        val stored = seal(name, value)
-        check(preferences.edit().putString(name, stored).commit()) {
+        val storageName = scopedName(name)
+        val stored = seal(storageName, value)
+        check(preferences.edit().putString(storageName, stored).commit()) {
             "Could not persist Signal protocol state"
         }
     }
 
     private fun removeValue(name: String) {
-        check(preferences.edit().remove(name).commit()) {
+        check(preferences.edit().remove(scopedName(name)).commit()) {
             "Could not remove Signal protocol state"
         }
     }
@@ -143,7 +150,7 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
     private fun nextRecordId(prefix: String, contains: (Int) -> Boolean): Int {
         repeat(128) {
             val candidate = random.nextInt(0x00FFFFFF)
-            if (!contains(candidate) && !preferences.contains(prefix + candidate)) return candidate
+            if (!contains(candidate) && !preferences.contains(scopedName(prefix + candidate))) return candidate
         }
         error("Could not allocate a unique Signal pre-key ID")
     }
@@ -294,7 +301,7 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
     }
 
     override fun containsPreKey(preKeyId: Int): Boolean = synchronized(monitor) {
-        preferences.contains(PREKEY_PREFIX + preKeyId)
+        preferences.contains(scopedName(PREKEY_PREFIX + preKeyId))
     }
 
     override fun removePreKey(preKeyId: Int) = synchronized(monitor) {
@@ -318,7 +325,7 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
     override fun getSubDeviceSessions(name: String): MutableList<Int> = synchronized(monitor) {
         val encodedName = encode(name.toByteArray(Charsets.UTF_8))
         preferences.all.keys
-            .filter { it.startsWith(SESSION_PREFIX + encodedName + ".") }
+            .filter { it.startsWith(scopedName(SESSION_PREFIX + encodedName + ".")) }
             .mapNotNull { it.substringAfterLast('.').toIntOrNull() }
             .filter { it != 1 }
             .distinct()
@@ -331,7 +338,7 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
     }
 
     override fun containsSession(address: SignalProtocolAddress): Boolean = synchronized(monitor) {
-        preferences.contains(sessionKey(address))
+        preferences.contains(scopedName(sessionKey(address)))
     }
 
     override fun deleteSession(address: SignalProtocolAddress) = synchronized(monitor) {
@@ -340,7 +347,7 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
 
     override fun deleteAllSessions(name: String) = synchronized(monitor) {
         val encodedName = encode(name.toByteArray(Charsets.UTF_8))
-        val keys = preferences.all.keys.filter { it.startsWith(SESSION_PREFIX + encodedName + ".") }
+        val keys = preferences.all.keys.filter { it.startsWith(scopedName(SESSION_PREFIX + encodedName + ".")) }
         val editor = preferences.edit()
         keys.forEach(editor::remove)
         check(editor.commit()) { "Could not remove Signal sessions" }
@@ -354,8 +361,10 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
 
     override fun loadSignedPreKeys(): MutableList<SignedPreKeyRecord> = synchronized(monitor) {
         preferences.all.keys
-            .filter { it.startsWith(SIGNED_PREKEY_PREFIX) }
-            .mapNotNull { key -> readBytes(key)?.let(::SignedPreKeyRecord) }
+            .filter { it.startsWith(scopedName(SIGNED_PREKEY_PREFIX)) }
+            .mapNotNull { key ->
+                readBytes(key.removePrefix(accountPrefix()))?.let(::SignedPreKeyRecord)
+            }
             .toMutableList()
     }
 
@@ -364,15 +373,17 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
     }
 
     override fun containsSignedPreKey(signedPreKeyId: Int): Boolean = synchronized(monitor) {
-        preferences.contains(SIGNED_PREKEY_PREFIX + signedPreKeyId)
+        preferences.contains(scopedName(SIGNED_PREKEY_PREFIX + signedPreKeyId))
     }
 
     override fun removeSignedPreKey(signedPreKeyId: Int) = synchronized(monitor) {
         removeValue(SIGNED_PREKEY_PREFIX + signedPreKeyId)
-        val usedKeys = preferences.all.keys.filter { key ->
-            val parts = key.split('.', limit = 4)
-            parts.size == 4 && parts[0] == "kyber-used" && parts[2] == signedPreKeyId.toString()
-        }
+        val usedKeys =
+            preferences.all.keys.filter { key ->
+                if (!key.startsWith(scopedName("kyber-used."))) return@filter false
+                val parts = key.removePrefix(accountPrefix()).split('.', limit = 4)
+                parts.size == 4 && parts[0] == "kyber-used" && parts[2] == signedPreKeyId.toString()
+            }
         val editor = preferences.edit()
         usedKeys.forEach(editor::remove)
         check(editor.commit()) { "Could not clear consumed Kyber-key markers" }
@@ -386,8 +397,10 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
 
     override fun loadKyberPreKeys(): MutableList<KyberPreKeyRecord> = synchronized(monitor) {
         preferences.all.keys
-            .filter { it.startsWith(KYBER_PREKEY_PREFIX) }
-            .mapNotNull { key -> readBytes(key)?.let(::KyberPreKeyRecord) }
+            .filter { it.startsWith(scopedName(KYBER_PREKEY_PREFIX)) }
+            .mapNotNull { key ->
+                readBytes(key.removePrefix(accountPrefix()))?.let(::KyberPreKeyRecord)
+            }
             .toMutableList()
     }
 
@@ -396,7 +409,7 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
     }
 
     override fun containsKyberPreKey(kyberPreKeyId: Int): Boolean = synchronized(monitor) {
-        preferences.contains(KYBER_PREKEY_PREFIX + kyberPreKeyId)
+        preferences.contains(scopedName(KYBER_PREKEY_PREFIX + kyberPreKeyId))
     }
 
     override fun markKyberPreKeyUsed(
@@ -406,7 +419,7 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
     ) = synchronized(monitor) {
         val marker = "kyber-used." + kyberPreKeyId + "." + signedPreKeyId + "." +
             encode(baseKey.serialize())
-        if (preferences.contains(marker)) throw ReusedBaseKeyException()
+        if (preferences.contains(scopedName(marker))) throw ReusedBaseKeyException()
         writeBytes(marker, byteArrayOf(1))
     }
 
@@ -511,12 +524,21 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
      * New mappings are active only for the account that explicitly paired them.
      */
     fun isSecureChat(chatId: Long): Boolean = synchronized(monitor) {
-        if (!preferences.contains("secure-chat." + chatId)) return@synchronized false
-        val raw = readBytes("secure-chat." + chatId) ?: return@synchronized true
+        val logicalName = "secure-chat." + chatId
+        val activeId = activeLocalUserId
+        if (activeId == null) {
+            return@synchronized preferences.all.keys.any {
+                it == logicalName || it.endsWith("." + logicalName)
+            }
+        }
+        val currentName = "account." + activeId + "." + logicalName
+        if (!preferences.contains(currentName)) {
+            // Legacy unscoped records are deliberately kept fail-closed.
+            return@synchronized preferences.contains(logicalName)
+        }
+        val raw = runCatching { readBytes(logicalName) }.getOrNull() ?: return@synchronized true
         if (raw.size != 20) return@synchronized true
-        val storedLocalId = ByteBuffer.wrap(raw).long
-        val activeId = activeLocalUserId ?: return@synchronized true
-        storedLocalId == activeId
+        ByteBuffer.wrap(raw).long == activeId
     }
 
     /** Returns the pinned remote identity address for a secure chat, or null if not paired. */
@@ -552,7 +574,7 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
         val prefix = "cached-decrypted-text." + requireLocalUserId() + "." + chatId + "."
         writeBytes(prefix + digest, plaintext)
         // Bound storage growth; every cached value remains authenticated/encrypted.
-        val keys = preferences.all.keys.filter { it.startsWith(prefix) }.sorted()
+        val keys = preferences.all.keys.filter { it.startsWith(scopedName(prefix)) }.sorted()
         if (keys.size > 5000) {
             val editor = preferences.edit()
             keys.take(keys.size - 5000).forEach(editor::remove)
