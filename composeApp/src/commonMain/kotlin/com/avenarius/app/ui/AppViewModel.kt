@@ -1551,6 +1551,8 @@ class AppViewModel(
         outgoing.clear()
         activeSends.values.forEach { it.cancel() }
         activeSends.clear()
+        // Cache deletion above must happen while the old account namespace is active.
+        e2eeController.clearLocalUserId()
     }
 
     /**
@@ -1623,8 +1625,8 @@ class AppViewModel(
                                 (!msg.contains("Ответ сервера") && (msg.contains("вход", true) || msg.contains("авториз", true)))
                         if (authRejected) {
                             // Genuine auth rejection -> the token is dead, must re-login.
-                            prefs.clear()
                             wipeLocalData()
+                            prefs.clear()
                             client.disconnect()
                             _state.update { AppState(screen = Screen.LOGIN, error = msg) }
                             return@launch
@@ -4709,8 +4711,8 @@ class AppViewModel(
     fun clearNotice() = _state.update { it.copy(notice = null) }
 
     fun logout() {
-        prefs.clear()
         wipeLocalData()
+        prefs.clear()
         client.disconnect()
         client = originalClient // leave demo mode if we were in it
         demoPending = false
