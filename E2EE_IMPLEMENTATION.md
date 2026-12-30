@@ -1,6 +1,6 @@
 # MAX SE — E2EE implementation audit
 
-Status: design/audit only. End-to-end encryption is **not implemented** by this document or by the current application.
+Status: dependency groundwork only. Signal artifacts are declared, but Signal sessions, encryption, decryption, and E2EE UI are not implemented. This repository is **not an E2EE messenger**.
 
 ## What the current client transport allows
 
@@ -10,31 +10,33 @@ The current ViewModel has several send paths: ordinary text, media captions, voi
 
 Incoming history is parsed into the normal `Message` model. A complete implementation must decrypt before messages reach UI, search, previews, notifications, cache and persistence. It must also avoid accidentally displaying ciphertext as ordinary text.
 
-## Required first interoperable scope
+## Required interoperable scope
 
-The safest initial scope is explicitly limited to **one-to-one text messages between two MAX SE installations**:
+The target is **one-to-one conversations between two MAX SE installations**, with text and every supported media type protected. A text-only milestone must never imply that media is protected.
 
 1. Each installation creates and stores its own Signal identity and protocol state locally.
 2. The two users authenticate each other's identity out of band (QR/fingerprint verification). Do not trust an unverified key received from the chat server.
 3. Because this repository currently has no implemented MAX pre-key publication/fetch API, the first version must not pretend the MAX server is a Signal pre-key directory. A QR-based bootstrap or a separately designed authenticated key exchange is required.
 4. Use a maintained, reviewed Signal Protocol implementation. Do not write a home-grown ratchet, key derivation, or AEAD scheme.
-5. Encrypt the complete message payload before placing it in `message.text`; include a versioned envelope and reject malformed/unknown versions safely.
-6. Decrypt incoming envelopes before rendering. If a key is missing or authentication fails, show a clear locked/error state and never fall back to displaying plaintext as though it were verified.
-7. Test two independent installations, replay/out-of-order delivery, reinstall/recovery behavior, identity changes, and server-side observation of the exact payload.
+5. Encrypt the complete text payload before placing it in `message.text`; use a versioned envelope and reject malformed/unknown versions.
+6. Encrypt actual media bytes on-device **before upload**. Upload only ciphertext; protect filenames, MIME metadata, captions, thumbnails, and preview metadata too.
+7. Decrypt and authenticate media only on recipient devices. Decrypt incoming message envelopes before rendering; never fall back to plaintext if authentication fails.
+8. Cover replies, edits, forwards, polls, stickers, photos, videos, files, voice/video notes, and every other send path. Unsupported paths must be blocked in E2EE conversations.
+9. Test two independent installations, replay/out-of-order delivery, reinstall/recovery, identity changes, tampering, large files, and server-observed message/upload payloads.
 
-## Explicitly out of scope until separately implemented
+## Features that remain disabled until implemented and tested
 
 - Groups and multi-device fan-out.
-- Media, files, voice notes and video notes. Their upload currently occurs separately, so encrypting only the text/caption would leak attachment contents.
-- Edits, forwards, polls, stickers, bot interactions and link previews.
-- Search indexing, notification previews, local caches, backups and export.
+- Any media upload that cannot be encrypted before leaving the device.
+- Edits, forwards, polls, stickers, bot interactions, and link previews unless their complete payloads are protected.
+- Search indexing, notification previews, local caches, backups, and export unless they avoid plaintext leakage.
 - Recovery and migration between devices.
 
 These features must be blocked or clearly marked as non-E2EE while the first text-only scope is enabled. Never silently mix encrypted and plaintext content in a conversation advertised as secure.
 
 ## Dependency and licensing decision
 
-The official Signal Java/Android library is a plausible implementation candidate, but the published `org.signal` artifacts are AGPL-3.0. This repository currently carries GPL-3.0. Adding that dependency has licensing and distribution consequences; do not add it or change the project's license without an explicit project-owner decision. The official upstream documentation also describes the Android/native artifact split and platform packaging requirements.
+The official `org.signal:libsignal-android` and `org.signal:libsignal-client` artifacts are declared at version `0.86.5`. The project license is AGPL-3.0. Declaring artifacts does not implement or enable E2EE; API integration, platform packaging, key storage, authenticated bootstrap, and protocol tests remain required.
 
 ## Security release gate
 
