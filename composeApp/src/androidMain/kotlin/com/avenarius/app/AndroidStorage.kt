@@ -113,12 +113,24 @@ class AndroidStorage(
         return cipher.doFinal(ciphertext)
     }
 
-    override fun getString(key: String): String? = prefs.getString(key, null)
+    private fun isCurrentAccountKey(key: String): Boolean {
+        val accountScoped = key.startsWith("chat_drafts_") || key.startsWith("downloaded_files_")
+        if (!accountScoped) return true
+        val activeId = activeUserId ?: return false
+        val keyAccountId = key.substringAfterLast('_').toLongOrNull()
+        return keyAccountId == activeId
+    }
+
+    override fun getString(key: String): String? {
+        if (!isCurrentAccountKey(key)) return null
+        return prefs.getString(key, null)
+    }
 
     override fun putString(
         key: String,
         value: String?,
     ) {
+        if (!isCurrentAccountKey(key)) return
         prefs.edit().apply {
             if (value == null) remove(key) else putString(key, value)
         }.apply()

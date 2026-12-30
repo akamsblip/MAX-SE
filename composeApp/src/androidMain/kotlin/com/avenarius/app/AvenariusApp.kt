@@ -54,6 +54,9 @@ object Session {
         storage = AndroidStorage(context.applicationContext)
         prefs = Prefs(storage)
         e2eeController = AndroidE2EEController(context.applicationContext, storage)
+        // A previously authenticated account ID is reused for the first local cache
+        // read; sync may clear it again if the current MAX identity is ambiguous.
+        prefs.userId?.takeIf { it > 0L }?.let(e2eeController::setLocalUserId)
         client = MaxClient(e2eeController)
         callSession =
             CallSession(
