@@ -1,22 +1,20 @@
-# MAX SE media encryption primitive
+# MAX SE media E2EE status
 
-`MediaCipher` is an Android-side AES-256-GCM envelope primitive for a complete packaged media payload. It is a building block only: it is not wired into MAX uploads/downloads, and it does not make MAX SE end-to-end encrypted.
+MediaCipher is an Android AES-256-GCM primitive for complete packaged media payloads. It is not connected to the live MAX upload or download pipeline. Media and file transfers remain blocked in E2EE chats.
 
-## Contract
+## Cryptographic building blocks
 
-- Generate a **fresh random 32-byte content key per media object** with `MediaCipher.newContentKey()`. Never reuse a content key for another attachment.
-- Wrap that key for the intended peer with `SignalProtocolEngine.encryptMediaContentKey()`. The recipient unwraps it with `decryptMediaContentKey()`. These functions require an established, fingerprint-verified Signal session.
-- Package media bytes and all sensitive metadata (filename, MIME type, caption, dimensions, thumbnails/previews) together before calling `MediaCipher.encrypt()`. Upload only the resulting envelope; do not send those fields separately in cleartext.
-- Envelope format: `MXM1` magic/version || 96-bit random nonce || AES-GCM ciphertext and 128-bit authentication tag.
-- The fixed magic is authenticated as additional data. A wrong key, modified ciphertext, or modified tag fails decryption.
-- Never fall back to plaintext when key unwrap, envelope parsing, or authentication fails.
+- Generate a fresh random 32-byte content key for every media object with MediaCipher.newContentKey(). Never reuse a content key for another attachment.
+- Encrypt the entire packaged payload with AES-256-GCM (MXM1 magic/version, 96-bit nonce, 128-bit tag).
+- Wrap the content key for the intended peer with SignalProtocolEngine.encryptMediaContentKey(). The recipient unwraps it with decryptMediaContentKey() using the established Signal session.
+- Package media bytes and every sensitive field together before encryption: original filename, MIME type, caption, dimensions, duration, thumbnails, previews, waveform, and any attachment-specific metadata.
+- Upload only the authenticated ciphertext envelope. The media key must never be sent to MAX or stored in plaintext.
+- Any missing key, unsupported format, parse error, tag failure, or identity change must fail closed. No plaintext fallback.
 
-## Size limitation
+## Important size limit
 
-The current primitive accepts a complete `ByteArray` and processes it in memory. It is not a streaming implementation and should not be used for very large video/file uploads until an independently reviewed chunked AEAD format, per-chunk nonce/sequence handling, and authenticated final metadata are implemented.
+The current primitive buffers the entire object in a ByteArray. Do not use it for large videos/files. A streaming/chunked design needs reviewed unique per-chunk nonces or derived subkeys, sequence binding, authenticated chunk ordering, and authenticated final metadata.
 
-## Still required before enabling E2EE
+## Remaining integration
 
-This primitive and the Signal key-wrapping API are not connected to the MAX attachment pipeline. Signal identity/session stores, fingerprint UI, authenticated pre-key exchange, upload/download integration, encrypted metadata packaging, and coverage of every send path remain unimplemented. The client must not display an E2EE badge or claim server-blind media until those pieces and two-device tests exist.
-
-The existing MAX upload path currently accepts ordinary attachment data. Do not encrypt an attachment in a helper and then send a plaintext fallback.
+Before enabling media in E2EE chats, intercept every upload and download route, ensure the actual raw file bytes are encrypted before leaving the device, keep all metadata inside the encrypted package, deliver the per-file key to each recipient through Signal, decrypt and verify before writing to the media cache or preview pipeline, and test large files and interrupted/reordered chunks. Until then, attachments stay disabled in protected conversations.

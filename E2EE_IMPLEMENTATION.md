@@ -1,39 +1,54 @@
 # MAX SE — E2EE implementation status
 
-**Status: protocol and cryptographic building blocks are present, but the MAX application transport is not yet connected to them. MAX SE must not be described or used as an end-to-end encrypted messenger yet.**
+**Status: experimental one-to-one text-only E2EE integration is wired into the Android client, but it has not been built, exercised between two independent devices, or independently reviewed. Do not treat this as production-ready secure messaging.**
 
-## Added building blocks
+## What is integrated
 
-- `org.signal:libsignal-android` and `org.signal:libsignal-client` are pinned to `0.86.5`.
-- `AndroidSignalProtocolStore` implements Signal's identity, session, pre-key, signed-pre-key, Kyber pre-key, and sender-key storage interfaces. Serialized protocol state is encrypted with AES-256-GCM under a non-exportable Android Keystore key.
-- The store creates a local Signal identity and PQXDH pre-key bundle (including a signed EC pre-key and a Kyber pre-key). The bundle payload contains public keys only; private records remain local.
-- Peer identity is **not trusted on first use**. The caller must compare the complete raw libsignal identity-key fingerprint through a separate trusted channel and explicitly pin it. A mismatched or changed identity is rejected; replacement requires explicit confirmation of both old and new fingerprints and invalidates the existing session.
-- `SignalProtocolEngine` exposes the libsignal session-establishment, encryption, and decryption operations. It accepts only Signal whisper/pre-key ciphertext types and rejects other types.
-- `MediaCipher` provides an AES-256-GCM envelope for a complete packaged media payload. It requires a content key supplied by the caller; it does not generate or distribute that key.
+- Official Signal libsignal Android artifacts are pinned to 0.86.5.
+- AndroidSignalProtocolStore implements Signal identity, session, EC pre-key, signed-pre-key, Kyber pre-key, and sender-key storage. Serialized protocol state is encrypted with AES-256-GCM under a non-exportable Android Keystore key.
+- The Android client creates public PQXDH pre-key bundles. Private pre-key records remain on the originating device. Bundle exchange is manual; no MAX-server key directory is used.
+- Peer identity is not trusted on first use. Each participant must exchange a public bundle and compare the entire libsignal identity-key hex fingerprint through a separate trusted channel. The shown fingerprint is not Signal's numeric safety number.
+- SignalProtocolEngine establishes Signal sessions and encrypts/decrypts Signal ciphertext envelopes.
+- MaxClient.sendMessage encrypts the text, formatting spans, and reply reference into one versioned Signal envelope before placing it in the MAX text field. The MAX transport receives MAXSE1 plus Signal ciphertext, with empty outer formatting, attachment list, and reply link.
+- Incoming messages are decrypted before conversion to the normal message model. Decryption failures and plaintext messages in a paired chat are hidden; there is no plaintext fallback.
+- Text edits use the same encrypted envelope route.
+- Session ratchet operations are serialized per conversation. Decrypted message material is cached locally inside the same Keystore-protected store so own echoes and already-processed history can be rendered without trying to decrypt an old ratchet message again.
+- Chat previews and background notifications use a generic encrypted-message label. Search requests are not sent to MAX for protected conversations; global message search is disabled when any known protected dialog exists.
+- The UI includes a manual public-bundle export/import flow and full-fingerprint confirmation.
 
-The fingerprint exposed here is libsignal's serialized identity-key hex fingerprint. It is **not** presented as Signal's numeric safety number. The entire fingerprint must be compared exactly through a trusted out-of-band channel.
+## Strictly blocked / not implemented
 
-## Not yet connected
+The E2EE mode is intentionally text-only. The client blocks these operations in protected chats rather than sending their original data to MAX:
+- Photo, video, arbitrary file, voice, and video-note uploads.
+- Stickers, polls, bot callbacks, reactions, and forwards.
+- Any attachment-based or unsupported message payload.
+- Groups and multi-device fan-out.
 
-The added classes are not called from `MaxClient` or `AppViewModel`. Therefore the existing MAX transport still sends ordinary messages and attachments using its existing paths. The new code does not intercept or protect any live chat traffic yet.
+MediaCipher and Signal media-content-key wrapping are cryptographic building blocks only. They are not connected to MAX media upload/download and must not be mistaken for media E2EE. See E2EE_MEDIA.md.
 
-The remaining release blockers are:
+## Pairing procedure and limitations
 
-1. Add a user-facing peer verification flow and a safe way to exchange public pre-key bundles. No MAX server key-directory or authenticated bundle publication/fetch protocol is implemented.
-2. Route every supported outgoing and incoming message through `SignalProtocolEngine` before/after MAX transport. No plaintext fallback is allowed when a session is missing, a key changes, or authentication fails.
-3. Encrypt media bytes and all sensitive metadata before upload; wrap the media content key to each intended recipient using the Signal session. Connect download/decryption and ensure the server receives ciphertext only.
-4. Block unsupported message paths in E2EE chats: edits, replies, forwards, polls, stickers, bots, link previews, voice/video notes, and any unhandled attachment type.
-5. Decrypt before UI, notifications, search, previews, caches, backups, and exports. Review logs for plaintext leakage.
-6. Test two independent Android installations, first-contact verification, tampering, replay/duplicate delivery, out-of-order messages, identity replacement, large media, and server-observed network payloads.
+Both users must generate a public bundle for the other user's MAX ID, exchange those bundles manually, independently compare the complete identity fingerprints, and import the other user's bundle. A bundle or fingerprint received only through the same MAX conversation being verified is not sufficient authentication.
 
-## Backup handling
+A change of pinned identity is rejected. Re-pairing, pre-key rotation/replenishment, identity recovery, multi-device, account migration, and secure reset workflows need further design and testing.
 
-The Signal SharedPreferences file is excluded from both cloud backup and device-to-device transfer. Its contents are encrypted with a non-exportable Android Keystore key; copying the encrypted preferences without that key would produce unusable protocol state. This exclusion does not disable backups for the rest of the application.
+The current implementation relies on a custom MAXSE1 content prefix inside the MAX text field. This is a transport experiment, not a server-supported MAX E2EE protocol. The server still controls delivery, availability, ordering, and message deletion.
 
-## Licensing
+## Local data and metadata
 
-The project uses AGPL-3.0 and declares the official Signal artifacts at version `0.86.5`. The presence of these dependencies and helper classes does not mean E2EE is enabled.
+Signal protocol records and the local decrypted-text cache are stored in private SharedPreferences encrypted with Android Keystore AES-256-GCM. The Signal preferences file is excluded from cloud backup and device-to-device transfer because the non-exportable Keystore key cannot be transferred with it. The encrypted local message cache is bounded to 5,000 ciphertext-keyed entries per conversation; old messages outside that cache may not be re-decryptable from history after their ratchet state has advanced.
 
-## Security release gate
+Some metadata remains visible to MAX: sender/recipient account IDs, chat IDs, timestamps, message sizes, delivery/read information, and that a protected chat is active. Typing indicators and ordinary transport metadata may also remain visible. Do not assume traffic-analysis resistance.
 
-Do not display an E2EE badge or claim that MAX cannot read messages until all message and media paths are connected, peer identities are verified, the MAX server receives only ciphertext, local and auxiliary plaintext leaks are addressed, and two-device interoperability/security tests pass. The current implementation is an **integration foundation only**.
+## Outstanding release gates
+
+1. Verify Gradle/API compatibility and produce a successful Android build.
+2. Test two independently installed Android devices through manual pairing in both directions.
+3. Verify the server-observed message contains only the encrypted envelope and no text, spans, or reply data.
+4. Test tampering, invalid tags, duplicate delivery, replay, out-of-order messages, session persistence across process restarts, peer identity changes, and re-pairing.
+5. Review every MAX protocol path and local surface for plaintext exposure, including notifications, diagnostics, logs, cache, search, exports, crash reports, and backups.
+6. Implement a reliable key rotation/recovery model and pre-key replenishment.
+7. Integrate media only after designing and reviewing a chunked authenticated format and complete upload/download interception.
+8. Obtain an independent security review.
+
+Until these gates pass, this is an experimental implementation, not a security guarantee.
