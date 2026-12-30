@@ -2538,6 +2538,15 @@ class AppViewModel(
             _state.update { it.copy(messageHits = emptyList()) }
             return
         }
+        if (_state.value.chats.any { e2eeController.isSecureChat(it.id) }) {
+            _state.update {
+                it.copy(
+                    messageHits = emptyList(),
+                    notice = "Общий поиск MAX отключён: запрос может раскрыть текст из защищённых диалогов. Поиск в E2EE доступен только по локально загруженной истории.",
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             val hits = runCatching { client.searchMessages(null, q) }.getOrDefault(emptyList())
             if (messageSearchQuery == q) _state.update { it.copy(messageHits = hits) }
@@ -2588,6 +2597,11 @@ class AppViewModel(
         chatSearchQuery = query
         _state.update { it.copy(chatSearchHits = emptyList()) }
         if (query.isBlank()) return
+        if (e2eeController.isSecureChat(chat.id)) {
+            // ChatScreen filters already-loaded decrypted messages locally. Never
+            // send the search phrase to MAX for a secure conversation.
+            return
+        }
         viewModelScope.launch {
             val hits = runCatching { client.searchMessages(chat.id, query) }.getOrDefault(emptyList()).map { it.message }
             if (chatSearchQuery == query && _state.value.currentChat?.id == chat.id) _state.update { it.copy(chatSearchHits = hits) }
@@ -3809,6 +3823,10 @@ class AppViewModel(
         msg: Message,
         emoji: String,
     ) {
+        if (e2eeController.isSecureChat(msg.chatId)) {
+            _state.update { it.copy(notice = "Реакции отключены в E2EE-диалоге, чтобы не раскрывать действия на сервере") }
+            return
+        }
         val id = msg.id ?: return
         val chatId = msg.chatId
         // Tapping our current reaction clears it; otherwise it replaces/sets ours.
@@ -3941,6 +3959,10 @@ class AppViewModel(
         msg: Message,
         ids: Set<Int>,
     ) {
+        if (e2eeController.isSecureChat(msg.chatId)) {
+            _state.update { it.copy(notice = "Опросы пока не поддерживаются в E2EE-диалогах") }
+            return
+        }
         val id = msg.id ?: return
         // The live copy: a bubble's captured message may be a tap behind.
         val poll =
@@ -3984,6 +4006,11 @@ class AppViewModel(
 
     /** Presses a bot's CALLBACK [button]; it shows busy until the server has it. */
     fun pressBotButton(button: BotButton) {
+        val currentChatId = _state.value.currentChat?.id
+        if (currentChatId != null && e2eeController.isSecureChat(currentChatId)) {
+            _state.update { it.copy(notice = "Кнопки ботов отключены в E2EE-диалогах") }
+            return
+        }
         if (!button.isCallback || button in _state.value.pressingButtons) return
         _state.update { it.copy(pressingButtons = it.pressingButtons + button) }
         viewModelScope.launch {
