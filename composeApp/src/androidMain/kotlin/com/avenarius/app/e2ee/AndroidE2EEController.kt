@@ -99,10 +99,9 @@ class AndroidE2EEController(
 
     override fun decryptText(chatId: Long, ciphertextJson: String): ByteArray =
         synchronized(chatLock(chatId)) {
-            // Save the body before consuming the earlier wrapped media-key messages.
-            // If the process dies between these operations, history replay reads this
-            // local body and can finish unwrapping the media keys without replaying the
-            // already-consumed body ciphertext through the Signal ratchet.
+            // Save the authenticated body before extracting its per-file AES keys.
+            // If the process dies after this cache write, history replay can restore
+            // those local keys without replaying the body through the Signal ratchet.
             val plaintext =
                 store.cachedDecryptedText(chatId, ciphertextJson)
                     ?: run {
@@ -117,10 +116,8 @@ class AndroidE2EEController(
         }
 
     /**
-     * Unwrap media keys under the same per-chat ratchet lock as the parent body.
-     * These Signal messages were encrypted immediately before the parent body,
-     * so process them now, in envelope order, before another message can advance
-     * the session and evict its bounded skipped-message keys.
+     * Persist per-file AES keys carried inside the authenticated parent Signal body.
+     * They are not separate Signal messages and therefore do not advance the ratchet.
      */
     private fun cacheMediaKeysFromEnvelope(chatId: Long, plaintext: ByteArray) {
         val root = envelopeJson.parseToJsonElement(plaintext.decodeToString()).jsonObject
