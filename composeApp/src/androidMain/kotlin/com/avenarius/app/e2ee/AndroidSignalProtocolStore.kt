@@ -599,4 +599,42 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
         readBytes("cached-decrypted-text." + requireLocalUserId() + "." + chatId + "." + digest)
     }
 
+    /** Store a pending per-file content key before uploading the encrypted blob. */
+    fun storePendingMediaKey(handle: String, contentKey: ByteArray) = synchronized(monitor) {
+        require(handle.matches(Regex("[0-9a-fA-F-]{36}"))) { "Invalid pending media-key handle" }
+        require(contentKey.size == 32) { "Media content key must be 256 bits" }
+        writeBytes("pending-media-key." + handle, contentKey)
+    }
+
+    /** Commit the local copy of an uploaded content key under its MAX file identifier. */
+    fun promotePendingMediaKey(
+        chatId: Long,
+        fileId: Long,
+        handle: String,
+    ) = synchronized(monitor) {
+        require(chatId != 0L && fileId > 0L) { "Invalid secure media reference" }
+        val key = readBytes("pending-media-key." + handle)
+            ?: error("Pending media key is missing")
+        require(key.size == 32) { "Stored media content key is invalid" }
+        writeBytes("media-content-key." + chatId + "." + fileId, key)
+        key.fill(0)
+        removeValue("pending-media-key." + handle)
+    }
+
+    fun discardPendingMediaKey(handle: String) = synchronized(monitor) {
+        if (handle.matches(Regex("[0-9a-fA-F-]{36}"))) {
+            removeValue("pending-media-key." + handle)
+        }
+    }
+
+    fun storeMediaContentKey(chatId: Long, fileId: Long, contentKey: ByteArray) = synchronized(monitor) {
+        require(chatId != 0L && fileId > 0L) { "Invalid secure media reference" }
+        require(contentKey.size == 32) { "Media content key must be 256 bits" }
+        writeBytes("media-content-key." + chatId + "." + fileId, contentKey)
+    }
+
+    fun loadMediaContentKey(chatId: Long, fileId: Long): ByteArray? = synchronized(monitor) {
+        readBytes("media-content-key." + chatId + "." + fileId)
+    }
+
 }

@@ -3,7 +3,12 @@ package com.avenarius.app.e2ee
 import android.content.Context
 import com.avenarius.app.AndroidStorage
 import com.avenarius.app.net.E2EEController
+import com.avenarius.app.model.DecryptedE2EEMedia
+import com.avenarius.app.model.E2EEMediaKind
+import com.avenarius.app.model.MediaContent
+import com.avenarius.app.model.PreparedE2EEMedia
 import org.signal.libsignal.protocol.SignalProtocolAddress
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -17,7 +22,8 @@ class AndroidE2EEController(
     context: Context,
     private val appStorage: AndroidStorage,
 ) : E2EEController {
-    private val store = AndroidSignalProtocolStore(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val store = AndroidSignalProtocolStore(appContext)
     private val engine = SignalProtocolEngine(store)
     private val chatLocks = ConcurrentHashMap<Long, Any>()
 
@@ -88,4 +94,88 @@ class AndroidE2EEController(
                 store.cacheDecryptedText(chatId, ciphertextJson, plaintext)
             }
         }
+
+    override suspend fun prepareMediaForUpload(
+        chatId: Long,
+        content: MediaContent,
+        fileName: String,
+        mime: String,
+        kind: E2EEMediaKind,
+        durationSeconds: Int,
+    ): PreparedE2EEMedia {
+        val address = store.securePeerAddress(chatId)
+            ?: error("Для этого диалога не установлена проверенная Signal-сессия")
+        val encrypted = AndroidMediaPipeline.encryptForUpload(
+            context = appContext,
+            chatId = chatId,
+            source = content,
+            fileName = fileName,
+            mime = mime,
+            kind = kind,
+            durationSeconds = durationSeconds,
+        )
+        val handle = UUID.randomUUID().toString()
+        try {
+            val wrapped =
+                synchronized(chatLock(chatId)) {
+                    store.storePendingMediaKey(handle, encrypted.contentKey)
+                    engine.encryptMediaContentKey(address, encrypted.contentKey).toJson()
+                }
+            return PreparedE2EEMedia(
+                content = encrypted.content,
+                wrappedContentKey = wrapped,
+                localKeyHandle = handle,
+            )
+        } catch (failure: Throwable) {
+            encrypted.contentKey.fill(0)
+            encrypted.content.dispose()
+            store.discardPendingMediaKey(handle)
+            throw failure
+        } finally {
+            encrypted.contentKey.fill(0)
+        }
+    }
+
+    override fun rememberUploadedMediaKey(chatId: Long, fileId: Long, localKeyHandle: String) {
+        synchronized(chatLock(chatId)) {
+            store.promotePendingMediaKey(chatId, fileId, localKeyHandle)
+        }
+    }
+
+    override fun discardPreparedMedia(prepared: PreparedE2EEMedia) {
+        prepared.content.dispose()
+        store.discardPendingMediaKey(prepared.localKeyHandle)
+    }
+
+    override suspend fun downloadAndDecryptMedia(
+        chatId: Long,
+        fileId: Long,
+        url: String,
+        wrappedContentKey: String,
+        onProgress: ((Float) -> Unit)?,
+    ): DecryptedE2EEMedia {
+        val key =
+            store.loadMediaContentKey(chatId, fileId)
+                ?: synchronized(chatLock(chatId)) {
+                    val address = store.securePeerAddress(chatId)
+                        ?: error("Нет проверенной Signal-сессии для этого диалога")
+                    engine.decryptMediaContentKey(
+                        address,
+                        SignalCiphertextPayload.fromJson(wrappedContentKey),
+                    ).also { decryptedKey ->
+                        store.storeMediaContentKey(chatId, fileId, decryptedKey)
+                    }
+                }
+        try {
+            return AndroidMediaPipeline.downloadAndDecrypt(
+                context = appContext,
+                chatId = chatId,
+                url = url,
+                contentKey = key,
+                onProgress = onProgress,
+            )
+        } finally {
+            key.fill(0)
+        }
+    }
 }
