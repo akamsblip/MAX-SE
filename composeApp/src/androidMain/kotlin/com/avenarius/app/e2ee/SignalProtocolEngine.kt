@@ -1,17 +1,17 @@
 package com.avenarius.app.e2ee
 
+import android.util.Base64
 import kotlinx.serialization.Serializable
+import org.signal.libsignal.protocol.IdentityKey
 import org.signal.libsignal.protocol.SessionBuilder
 import org.signal.libsignal.protocol.SessionCipher
 import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.ecc.ECPublicKey
+import org.signal.libsignal.protocol.kem.KEMPublicKey
 import org.signal.libsignal.protocol.message.CiphertextMessage
 import org.signal.libsignal.protocol.message.PreKeySignalMessage
 import org.signal.libsignal.protocol.message.SignalMessage
 import org.signal.libsignal.protocol.state.PreKeyBundle
-import org.signal.libsignal.protocol.ecc.ECPublicKey
-import org.signal.libsignal.protocol.IdentityKey
-import org.signal.libsignal.protocol.kem.KEMPublicKey
-import android.util.Base64
 
 /**
  * Public-only PQXDH bundle. It can be encoded as JSON/QR and transferred to the
@@ -54,6 +54,7 @@ data class SignalPreKeyBundlePayload(
         return IdentityKey(Base64.decode(identityKey, flags))
     }
 
+    /** Raw libsignal identity-key hex fingerprint; compare the entire value. */
     fun identityFingerprint(): String = peerIdentity().fingerprint
 }
 
@@ -99,10 +100,8 @@ class SignalProtocolEngine(
             "Remote Signal device ID does not match the pre-key bundle"
         }
         val bundle = remoteBundle.toLibSignalBundle()
-        bundle.use {
-            store.pinPeerIdentity(remoteAddress, bundle.identityKey, fingerprintConfirmedOutOfBand)
-            SessionBuilder(store, remoteAddress).process(bundle)
-        }
+        store.pinPeerIdentity(remoteAddress, bundle.identityKey, fingerprintConfirmedOutOfBand)
+        SessionBuilder(store, remoteAddress).process(bundle)
     }
 
     fun encrypt(
@@ -121,11 +120,11 @@ class SignalProtocolEngine(
         return when (encrypted.type) {
             CiphertextMessage.PREKEY_TYPE -> {
                 val message = PreKeySignalMessage(encrypted.bytes())
-                message.use { cipher.decrypt(it) }
+                cipher.decrypt(message)
             }
             CiphertextMessage.WHISPER_TYPE -> {
                 val message = SignalMessage(encrypted.bytes())
-                message.use { cipher.decrypt(it) }
+                cipher.decrypt(message)
             }
             else -> throw SecurityException("Unsupported Signal ciphertext type: " + encrypted.type)
         }

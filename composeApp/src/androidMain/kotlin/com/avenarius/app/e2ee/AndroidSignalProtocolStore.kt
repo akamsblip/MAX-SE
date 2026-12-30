@@ -12,20 +12,15 @@ import org.signal.libsignal.protocol.ReusedBaseKeyException
 import org.signal.libsignal.protocol.SignalProtocolAddress
 import org.signal.libsignal.protocol.ecc.ECKeyPair
 import org.signal.libsignal.protocol.groups.state.SenderKeyRecord
-import org.signal.libsignal.protocol.groups.state.SenderKeyStore
 import org.signal.libsignal.protocol.kem.KEMKeyPair
 import org.signal.libsignal.protocol.kem.KEMKeyType
 import org.signal.libsignal.protocol.state.IdentityKeyStore
 import org.signal.libsignal.protocol.state.KyberPreKeyRecord
-import org.signal.libsignal.protocol.state.KyberPreKeyStore
 import org.signal.libsignal.protocol.state.PreKeyBundle
 import org.signal.libsignal.protocol.state.PreKeyRecord
-import org.signal.libsignal.protocol.state.PreKeyStore
 import org.signal.libsignal.protocol.state.SessionRecord
-import org.signal.libsignal.protocol.state.SessionStore
 import org.signal.libsignal.protocol.state.SignalProtocolStore
 import org.signal.libsignal.protocol.state.SignedPreKeyRecord
-import org.signal.libsignal.protocol.state.SignedPreKeyStore
 import org.signal.libsignal.protocol.util.KeyHelper
 import java.nio.ByteBuffer
 import java.security.KeyStore
@@ -144,14 +139,6 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
 
     private fun trustedKey(address: SignalProtocolAddress): String =
         TRUST_PREFIX + addressSuffix(address)
-
-    private fun addressNameFromSessionKey(key: String): String? {
-        if (!key.startsWith(SESSION_PREFIX)) return null
-        val suffix = key.removePrefix(SESSION_PREFIX)
-        val separator = suffix.lastIndexOf('.')
-        if (separator <= 0) return null
-        return String(decode(suffix.substring(0, separator)), Charsets.UTF_8)
-    }
 
     private fun nextRecordId(prefix: String, contains: (Int) -> Boolean): Int {
         repeat(128) {
@@ -359,8 +346,10 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
 
     override fun removeSignedPreKey(signedPreKeyId: Int) = synchronized(monitor) {
         removeValue(SIGNED_PREKEY_PREFIX + signedPreKeyId)
-        val prefix = "kyber-used.*." + signedPreKeyId + "."
-        val usedKeys = preferences.all.keys.filter { it.startsWith(prefix) }
+        val usedKeys = preferences.all.keys.filter { key ->
+            val parts = key.split('.', limit = 4)
+            parts.size == 4 && parts[0] == "kyber-used" && parts[2] == signedPreKeyId.toString()
+        }
         val editor = preferences.edit()
         usedKeys.forEach(editor::remove)
         check(editor.commit()) { "Could not clear consumed Kyber-key markers" }
