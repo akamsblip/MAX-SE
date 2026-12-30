@@ -3,6 +3,7 @@ package com.avenarius.app.e2ee
 import android.content.Context
 import com.avenarius.app.net.E2EEController
 import org.signal.libsignal.protocol.SignalProtocolAddress
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Android implementation of [E2EEController].
@@ -14,6 +15,9 @@ import org.signal.libsignal.protocol.SignalProtocolAddress
 class AndroidE2EEController(context: Context) : E2EEController {
     private val store = AndroidSignalProtocolStore(context.applicationContext)
     private val engine = SignalProtocolEngine(store)
+    private val chatLocks = ConcurrentHashMap<Long, Any>()
+
+    private fun chatLock(chatId: Long): Any = chatLocks.computeIfAbsent(chatId) { Any() }
 
     override fun isSecureChat(chatId: Long): Boolean = store.isSecureChat(chatId)
 
@@ -35,31 +39,35 @@ class AndroidE2EEController(context: Context) : E2EEController {
         require((localUserId xor peerUserId) == chatId) {
             "ID собеседника не соответствует открытому диалогу MAX"
         }
-        val bundle = SignalPreKeyBundlePayload.fromJson(peerBundleJson)
-        val address = SignalProtocolAddress(peerUserId.toString(), bundle.deviceId)
-        engine.establishSession(address, bundle, confirmedFingerprint)
-        store.bindSecureChat(chatId, peerUserId, bundle.deviceId)
+        synchronized(chatLock(chatId)) {
+            val bundle = SignalPreKeyBundlePayload.fromJson(peerBundleJson)
+            val address = SignalProtocolAddress(peerUserId.toString(), bundle.deviceId)
+            engine.establishSession(address, bundle, confirmedFingerprint)
+            store.bindSecureChat(chatId, peerUserId, bundle.deviceId)
+        }
     }
 
     override fun peerIdentityFingerprint(chatId: Long): String? =
         store.peerIdentityFingerprint(chatId)
 
-    override fun encryptText(chatId: Long, plaintext: ByteArray): String {
-        val address = store.securePeerAddress(chatId)
-            ?: error("Для этого диалога не установлена проверенная Signal-сессия")
-        val ciphertext = engine.encrypt(address, plaintext).toJson()
-        store.cacheDecryptedText(chatId, ciphertext, plaintext)
-        return ciphertext
-    }
-
-    override fun decryptText(chatId: Long, ciphertextJson: String): ByteArray {
-        // Own outgoing messages are echoed by MAX. Read our local authenticated,
-        // Keystore-encrypted copy instead of trying to decrypt our own ratchet output.
-        store.cachedDecryptedText(chatId, ciphertextJson)?.let { return it }
-        val address = store.securePeerAddress(chatId)
-            ?: error("Нет проверенной Signal-сессии для этого диалога")
-        return engine.decrypt(address, SignalCiphertextPayload.fromJson(ciphertextJson)).also { plaintext ->
-            store.cacheDecryptedText(chatId, ciphertextJson, plaintext)
+    override fun encryptText(chatId: Long, plaintext: ByteArray): String =
+        synchronized(chatLock(chatId)) {
+            val address = store.securePeerAddress(chatId)
+                ?: error("Для этого диалога не установлена проверенная Signal-сессия")
+            val ciphertext = engine.encrypt(address, plaintext).toJson()
+            store.cacheDecryptedText(chatId, ciphertext, plaintext)
+            ciphertext
         }
-    }
+
+    override fun decryptText(chatId: Long, ciphertextJson: String): ByteArray =
+        synchronized(chatLock(chatId)) {
+            // Own outgoing messages are echoed by MAX. Replayed incoming messages are
+            // also served from the Keystore-encrypted local cache after first decrypt.
+            store.cachedDecryptedText(chatId, ciphertextJson)?.let { return@synchronized it }
+            val address = store.securePeerAddress(chatId)
+                ?: error("Нет проверенной Signal-сессии для этого диалога")
+            engine.decrypt(address, SignalCiphertextPayload.fromJson(ciphertextJson)).also { plaintext ->
+                store.cacheDecryptedText(chatId, ciphertextJson, plaintext)
+            }
+        }
 }
