@@ -40,6 +40,9 @@ class AndroidE2EEController(context: Context) : E2EEController {
             "ID собеседника не соответствует открытому диалогу MAX"
         }
         synchronized(chatLock(chatId)) {
+            require(!store.isSecureChat(chatId)) {
+                "Этот диалог уже сопряжён. Повторное сопряжение и ротация ключей пока не поддерживаются."
+            }
             val bundle = SignalPreKeyBundlePayload.fromJson(peerBundleJson)
             val address = SignalProtocolAddress(peerUserId.toString(), bundle.deviceId)
             engine.establishSession(address, bundle, confirmedFingerprint)

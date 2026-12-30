@@ -151,8 +151,13 @@ internal fun E2EESetupScreen(
 
         Text("2. Проверка пакета собеседника", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Попросите собеседника импортировать ваш пакет и прислать свой. " +
-                "Сверьте полный identity fingerprint собеседника голосом или лично, а не в том же чате.",
+            if (secure) {
+                "Этот телефон уже установил Signal-сессию с собеседником. Не импортируйте тот же одноразовый пакет повторно. " +
+                    "Передайте свой публичный пакет собеседнику, чтобы он завершил сопряжение со своей стороны."
+            } else {
+                "Попросите собеседника импортировать ваш пакет и прислать свой. " +
+                    "Сверьте полный identity fingerprint собеседника голосом или лично, а не в том же чате."
+            },
             style = MaterialTheme.typography.bodyMedium,
         )
         OutlinedTextField(
@@ -175,7 +180,7 @@ internal fun E2EESetupScreen(
         )
         Button(
             onClick = { onPair(peerId, peerBundle, confirmedFingerprint) },
-            enabled = !busy && peerId.isNotBlank() && peerBundle.isNotBlank() && confirmedFingerprint.isNotBlank(),
+            enabled = !busy && !secure && peerId.isNotBlank() && peerBundle.isNotBlank() && confirmedFingerprint.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Проверить отпечаток и установить сессию")

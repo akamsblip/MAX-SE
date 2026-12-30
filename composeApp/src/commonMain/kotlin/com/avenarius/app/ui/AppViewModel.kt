@@ -748,6 +748,10 @@ class AppViewModel(
             _state.update { it.copy(error = "Вставьте пакет собеседника и полный проверенный отпечаток") }
             return
         }
+        if (e2eeController.isSecureChat(chat.id)) {
+            _state.update { it.copy(error = "Этот диалог уже сопряжён. Повторное сопряжение пока отключено.") }
+            return
+        }
         viewModelScope.launch {
             _state.update { it.copy(busy = true, error = null, notice = null) }
             try {
