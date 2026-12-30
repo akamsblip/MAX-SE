@@ -31,6 +31,12 @@ class AndroidE2EEController(
     private val appContext = context.applicationContext
     private val store = AndroidSignalProtocolStore(appContext)
     private val engine = SignalProtocolEngine(store)
+
+    init {
+        // Outgoing upload state is not persisted across process death; its pending
+        // content keys must not outlive the temporary encrypted source files.
+        store.clearAllPendingMediaKeys()
+    }
     private val envelopeJson = Json { ignoreUnknownKeys = true }
     private val chatLocks = ConcurrentHashMap<Long, Any>()
 

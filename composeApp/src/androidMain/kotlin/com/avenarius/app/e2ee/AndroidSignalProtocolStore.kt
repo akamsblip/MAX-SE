@@ -627,6 +627,19 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
         }
     }
 
+    /** Pending uploads are process-local; after a process restart their temp files are gone. */
+    fun clearAllPendingMediaKeys() = synchronized(monitor) {
+        val staleKeys =
+            preferences.all.keys.filter { key ->
+                key.startsWith("account.") && ".pending-media-key." in key
+            }
+        if (staleKeys.isNotEmpty()) {
+            val editor = preferences.edit()
+            staleKeys.forEach(editor::remove)
+            check(editor.commit()) { "Could not clear abandoned media keys" }
+        }
+    }
+
     fun storeMediaContentKey(chatId: Long, fileId: Long, contentKey: ByteArray) = synchronized(monitor) {
         require(chatId != 0L && fileId > 0L) { "Invalid secure media reference" }
         require(contentKey.size == 32) { "Media content key must be 256 bits" }
