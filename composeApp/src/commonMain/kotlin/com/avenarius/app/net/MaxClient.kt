@@ -946,7 +946,9 @@ private fun contentTypeOf(mime: String): ContentType =
  * and desktop clients; only [TlsSocket] differs per platform.
  */
 
-class MaxClient : MaxApi {
+class MaxClient(
+    private val e2eeController: E2EEController = DisabledE2EEController,
+) : MaxApi {
     companion object {
         // Mirrors the official Android client / rumax. appVersion + buildNumber are
         // taken from the current MAX.apk and gated by the server ("Приложение устарело"
@@ -982,6 +984,7 @@ class MaxClient : MaxApi {
         private const val UPLOAD_SOCKET_TIMEOUT_MS = 2 * 60 * 1000L
 
         // Opcodes (verified against PyMax protocol enums and rumax).
+        private const val E2EE_TEXT_PREFIX = "MAXSE1:"
         private const val OP_HANDSHAKE = 6
         private const val OP_SESSIONS_INFO = 96 // SESSIONS_INFO: the account's signed-in devices
         private const val OP_SESSIONS_CLOSE = 97 // SESSIONS_CLOSE: end every other session; answers a new token
@@ -2680,18 +2683,35 @@ class MaxClient : MaxApi {
         attaches: List<OutAttach>,
         spans: List<TextSpan>,
     ): Message? {
+        val secureChat = e2eeController.isSecureChat(chatId)
+        require(!secureChat || attaches.isEmpty()) {
+            "В защищённом чате пока доступны только текстовые сообщения. Медиа и вложения заблокированы до их E2EE-интеграции."
+        }
+        val wireText =
+            if (secureChat) {
+                val encryptedContent =
+                    buildJsonObject {
+                        put("version", 1)
+                        put("text", text)
+                        put("elements", spans.toElements())
+                        replyToId?.let { put("replyToId", it) }
+                    }
+                E2EE_TEXT_PREFIX + e2eeController.encryptText(chatId, encryptedContent.toString().encodeToByteArray())
+            } else {
+                text
+            }
         val payload =
             transport.request(
                 OP_SEND_MESSAGE,
                 buildJsonObject {
                     put("chatId", chatId)
                     putJsonObject("message") {
-                        put("text", text)
+                        put("text", wireText)
                         put("cid", cid)
-                        // Formatting runs, UTF-16 offsets (as Kotlin's): {type, from, length}.
-                        put("elements", spans.toElements())
+                        // Secure content, formatting, and reply metadata stay in one encrypted envelope.
+                        put("elements", if (secureChat) buildJsonArrayEmpty() else spans.toElements())
                         putJsonArray("attaches") {
-                            attaches.forEach { a ->
+                            if (!secureChat) attaches.forEach { a ->
                                 when (a) {
                                     is OutAttach.Photo ->
                                         addJsonObject {
@@ -2754,7 +2774,7 @@ class MaxClient : MaxApi {
                         // A reply carries a link: {type:"REPLY", messageId} (per maxplus).
                         // messageId MUST be a NUMBER — sending it as a string makes the
                         // server error out and drop the connection (same as markRead).
-                        val replyMid = replyToId?.toLongOrNull()
+                        val replyMid = if (secureChat) null else replyToId?.toLongOrNull()
                         if (replyMid != null) {
                             putJsonObject("link") {
                                 put("type", "REPLY")
@@ -2787,6 +2807,9 @@ class MaxClient : MaxApi {
         fromChatId: Long,
         cid: Long,
     ): Message? {
+        require(!e2eeController.isSecureChat(toChatId) && !e2eeController.isSecureChat(fromChatId)) {
+            "Пересылка в защищённый чат или из него пока отключена: MAX использует серверную ссылку на исходное сообщение."
+        }
         val mid = messageId.toLongOrNull() ?: return null
         val payload =
             transport.request(
@@ -2824,7 +2847,21 @@ class MaxClient : MaxApi {
         text: String,
         spans: List<TextSpan>?,
     ) {
+        val secureChat = e2eeController.isSecureChat(chatId)
+        val wireText =
+            if (secureChat) {
+                val encryptedContent =
+                    buildJsonObject {
+                        put("version", 1)
+                        put("text", text)
+                        put("elements", spans?.toElements() ?: buildJsonArrayEmpty())
+                    }
+                E2EE_TEXT_PREFIX + e2eeController.encryptText(chatId, encryptedContent.toString().encodeToByteArray())
+            } else {
+                text
+            }
         // MSG_EDIT (op 67): {chatId, messageId (numeric), text, elements} (official app: aic).
+        // Secure edits encrypt both text and formatting in a single opaque envelope.
         // Without `elements` the edit drops the message's formatting. `attachments` stays
         // out: only attachment-free messages are editable here, and what omitting it does
         // was never measured.
@@ -2835,8 +2872,8 @@ class MaxClient : MaxApi {
                 buildJsonObject {
                     put("chatId", chatId)
                     put("messageId", mid)
-                    put("text", text)
-                    spans?.let { put("elements", it.toElements()) }
+                    put("text", wireText)
+                    if (!secureChat) spans?.let { put("elements", it.toElements()) }
                 },
             )
         if ((payload["message"] as? JsonObject) == null && payload["error"] != null) {
@@ -3394,11 +3431,61 @@ class MaxClient : MaxApi {
         // A forwarded message carries its real content (text + attaches) inside
         // link.message; the outer object is empty. Parse content from there, but keep
         // the outer id/sender/time/status (sender = who forwarded it).
-        val link = obj["link"] as? JsonObject
-        val linkType = link?.get("type")?.jsonPrimitive?.contentOrNullSafe()
-        val forwardObj = if (linkType == "FORWARD") link?.get("message") as? JsonObject else null
-        val content = forwardObj ?: obj
-        val forwardedFrom = forwardObj?.get("sender")?.jsonPrimitive?.longOrNullSafe()
+        val outerLink = obj["link"] as? JsonObject
+        val outerLinkType = outerLink?.get("type")?.jsonPrimitive?.contentOrNullSafe()
+        val forwardObj = if (outerLinkType == "FORWARD") outerLink?.get("message") as? JsonObject else null
+        val originalContent = forwardObj ?: obj
+        val secureChat = e2eeController.isSecureChat(chatId)
+        val originalText = originalContent["text"]?.jsonPrimitive?.contentOrNullSafe() ?: ""
+        val hasE2EEEnvelope = originalText.startsWith(E2EE_TEXT_PREFIX)
+
+        fun unreadableSecureContent(reason: String) =
+            buildJsonObject {
+                put("text", reason)
+                put("elements", buildJsonArrayEmpty())
+                put("attaches", buildJsonArrayEmpty())
+            }
+
+        val content =
+            if (secureChat || hasE2EEEnvelope) {
+                if (!secureChat || !hasE2EEEnvelope) {
+                    unreadableSecureContent(
+                        if (secureChat) "🔒 Незашифрованное сообщение скрыто в защищённом чате"
+                        else "🔒 Зашифрованное MAX SE сообщение: сначала настройте проверку собеседника"
+                    )
+                } else {
+                    runCatching {
+                        val ciphertext = originalText.removePrefix(E2EE_TEXT_PREFIX)
+                        val plaintext = e2eeController.decryptText(chatId, ciphertext)
+                        val envelope = Json.parseToJsonElement(plaintext.decodeToString()).jsonObject
+                        require(envelope["version"]?.jsonPrimitive?.intOrNullSafe() == 1) {
+                            "Unsupported MAX SE text envelope version"
+                        }
+                        val textValue = envelope["text"]?.jsonPrimitive?.contentOrNullSafe()
+                            ?: error("Encrypted message has no text field")
+                        val elements = envelope["elements"] as? JsonArray ?: buildJsonArrayEmpty()
+                        buildJsonObject {
+                            put("text", textValue)
+                            put("elements", elements)
+                            put("attaches", buildJsonArrayEmpty())
+                            envelope["replyToId"]?.jsonPrimitive?.contentOrNullSafe()
+                                ?.toLongOrNull()
+                                ?.let { replyId ->
+                                    putJsonObject("link") {
+                                        put("type", "REPLY")
+                                        put("messageId", replyId)
+                                    }
+                                }
+                        }
+                    }.getOrElse {
+                        unreadableSecureContent("🔒 Не удалось расшифровать сообщение. Проверьте сессию и отпечаток собеседника.")
+                    }
+                }
+            } else {
+                originalContent
+            }
+        val link = if (secureChat) content["link"] as? JsonObject else outerLink
+        val forwardedFrom = if (secureChat) null else forwardObj?.get("sender")?.jsonPrimitive?.longOrNullSafe()
 
         val baseText = localize(content["text"]?.jsonPrimitive?.contentOrNullSafe() ?: "")
         val attaches = content["attaches"]?.jsonArray.orEmptyList()
