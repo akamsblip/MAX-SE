@@ -754,11 +754,16 @@ class AppViewModel(
                 withContext(Dispatchers.IO) {
                     e2eeController.pairChat(chat.id, myId, peerId, peerBundleJson, confirmedFingerprint)
                 }
+                // Old plain MAX history is not grandfathered into the secure conversation.
+                messageCache.save(chat.id, emptyList())
                 drafts.remove(chat.id)
                 persistDrafts()
                 _state.update {
                     it.copy(
                         e2eeSecure = true,
+                        messages = if (it.currentChat?.id == chat.id) emptyList() else it.messages,
+                        chatSearchHits = emptyList(),
+                        messageHits = emptyList(),
                         chats = it.chats.map(::sanitizeE2EEChatPreview),
                         currentChat = it.currentChat?.let(::sanitizeE2EEChatPreview),
                         e2eePeerFingerprint = e2eeController.peerIdentityFingerprint(chat.id),
@@ -1934,7 +1939,8 @@ class AppViewModel(
         // Snapshot the unread count now (for the "new messages" divider), since
         // we're about to clear it by marking the chat read.
         // Paint the cached tail straight away; the history fetch below replaces it.
-        val cached = messageCache.load(chat.id)
+        val secureChat = e2eeController.isSecureChat(chat.id)
+        val cached = messageCache.load(chat.id).filter { !secureChat || it.e2ee }
         _state.update {
             it.copy(
                 screen = Screen.CHAT,

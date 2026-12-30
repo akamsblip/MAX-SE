@@ -579,6 +579,8 @@ data class Message(
     val views: Int = 0,
     /** The poll this message carries, if it is one. */
     val poll: Poll? = null,
+    /** True only when the text was successfully authenticated and decrypted through Signal. */
+    val e2ee: Boolean = false,
     /** A shared place, if this message is one. */
     val location: GeoPoint? = null,
     /** A shared contact, if this message is one. */

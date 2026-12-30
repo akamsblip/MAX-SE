@@ -3438,6 +3438,7 @@ class MaxClient(
         val secureChat = e2eeController.isSecureChat(chatId)
         val originalText = originalContent["text"]?.jsonPrimitive?.contentOrNullSafe() ?: ""
         val hasE2EEEnvelope = originalText.startsWith(E2EE_TEXT_PREFIX)
+        var decryptedE2EE = false
 
         fun unreadableSecureContent(reason: String) =
             buildJsonObject {
@@ -3464,6 +3465,7 @@ class MaxClient(
                         val textValue = envelope["text"]?.jsonPrimitive?.contentOrNullSafe()
                             ?: error("Encrypted message has no text field")
                         val elements = envelope["elements"] as? JsonArray ?: buildJsonArrayEmpty()
+                        decryptedE2EE = true
                         buildJsonObject {
                             put("text", textValue)
                             put("elements", elements)
@@ -3815,6 +3817,7 @@ class MaxClient(
             stickerUrl = stickerUrl,
             views = (obj["stats"] as? JsonObject)?.get("views")?.jsonPrimitive?.intOrNullSafe() ?: 0,
             poll = poll,
+            e2ee = decryptedE2EE,
             location = location,
             contact = contact,
         )
