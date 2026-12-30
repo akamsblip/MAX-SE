@@ -24,6 +24,7 @@ import org.signal.libsignal.protocol.state.SignedPreKeyRecord
 import org.signal.libsignal.protocol.util.KeyHelper
 import java.nio.ByteBuffer
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
 import javax.crypto.Cipher
@@ -443,4 +444,85 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
             kyberPreKeySignature = encode(kyberSignature)
         )
     }
+    /**
+     * Returns a stable public PQXDH bundle for one peer. Each peer gets distinct
+     * one-time EC and Kyber pre-keys; the private records remain encrypted locally.
+     */
+    fun localPublicBundleForPeer(peerUserId: Long): SignalPreKeyBundlePayload = synchronized(monitor) {
+        require(peerUserId > 0) { "Peer MAX user ID must be positive" }
+        val key = "outgoing.public-bundle." + peerUserId
+        val cached = readBytes(key)
+        if (cached != null) {
+            SignalPreKeyBundlePayload.fromJson(String(cached, Charsets.UTF_8))
+        } else {
+            val bundle = createPublicPreKeyBundle()
+            writeBytes(key, bundle.toJson().toByteArray(Charsets.UTF_8))
+            bundle
+        }
+    }
+
+    /** Mark a 1:1 MAX dialog as secure only after its Signal session was established. */
+    fun bindSecureChat(
+        chatId: Long,
+        peerUserId: Long,
+        deviceId: Int
+    ) = synchronized(monitor) {
+        require(chatId != 0L) { "Saved messages cannot be an E2EE conversation" }
+        require(peerUserId > 0) { "Peer MAX user ID must be positive" }
+        require(deviceId in 1..127) { "Signal device ID must be between 1 and 127" }
+        val encoded = ByteBuffer.allocate(12).putLong(peerUserId).putInt(deviceId).array()
+        writeBytes("secure-chat." + chatId, encoded)
+    }
+
+    /** True even when the stored session is damaged/missing: callers must fail closed. */
+    fun isSecureChat(chatId: Long): Boolean =
+        preferences.contains("secure-chat." + chatId)
+
+    /** Returns the pinned remote identity address for a secure chat, or null if not paired. */
+    fun securePeerAddress(chatId: Long): SignalProtocolAddress? = synchronized(monitor) {
+        val raw = readBytes("secure-chat." + chatId) ?: return@synchronized null
+        require(raw.size == 12) { "Invalid secure-chat mapping" }
+        val buffer = ByteBuffer.wrap(raw)
+        val peerId = buffer.long
+        val deviceId = buffer.int
+        require(peerId > 0 && deviceId in 1..127) { "Invalid secure-chat peer mapping" }
+        SignalProtocolAddress(peerId.toString(), deviceId)
+    }
+
+    fun peerIdentityFingerprint(chatId: Long): String? = synchronized(monitor) {
+        val address = securePeerAddress(chatId) ?: return@synchronized null
+        readBytes(trustedKey(address))?.let { IdentityKey(it).fingerprint }
+    }
+
+    /**
+     * Keep a local, Keystore-encrypted copy of our own sent plaintext. The server
+     * echoes our ciphertext back, but the sender's Signal ratchet cannot decrypt
+     * its own outgoing message as an incoming one.
+     */
+    fun cacheLocalSentText(
+        chatId: Long,
+        ciphertextJson: String,
+        plaintext: ByteArray
+    ) = synchronized(monitor) {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(ciphertextJson.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val prefix = "local-sent-text." + chatId + "."
+        writeBytes(prefix + digest, plaintext)
+        // Bound storage growth; every cached value remains authenticated/encrypted.
+        val keys = preferences.all.keys.filter { it.startsWith(prefix) }.sorted()
+        if (keys.size > 300) {
+            val editor = preferences.edit()
+            keys.take(keys.size - 300).forEach(editor::remove)
+            check(editor.commit()) { "Could not trim local encrypted message cache" }
+        }
+    }
+
+    fun cachedLocalSentText(chatId: Long, ciphertextJson: String): ByteArray? = synchronized(monitor) {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(ciphertextJson.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        readBytes("local-sent-text." + chatId + "." + digest)
+    }
+
 }
