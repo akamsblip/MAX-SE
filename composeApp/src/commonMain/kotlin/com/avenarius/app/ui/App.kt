@@ -416,6 +416,7 @@ private fun Screen.depth(): Int =
         Screen.PASSWORD_RESTORE -> 4
         Screen.CHATS -> 5
         Screen.CHAT, Screen.SHARE_PICK, Screen.ABOUT, Screen.TWOFA -> 6
+        Screen.E2EE -> 7
         Screen.USER, Screen.GROUP -> 7
         Screen.EDIT_PROFILE -> 8
     }
