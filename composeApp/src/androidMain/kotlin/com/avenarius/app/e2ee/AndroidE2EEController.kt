@@ -197,7 +197,7 @@ class AndroidE2EEController(
         localKeyHandle: String,
     ): String =
         synchronized(chatLock(chatId)) {
-            val address = store.securePeerAddress(chatId)
+            store.securePeerAddress(chatId)
                 ?: error("Нет проверенной Signal-сессии для этого диалога")
             val key = store.promotePendingMediaKey(chatId, fileId, localKeyHandle)
             try {

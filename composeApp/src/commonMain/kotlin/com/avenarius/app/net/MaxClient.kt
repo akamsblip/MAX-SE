@@ -3541,7 +3541,7 @@ class MaxClient(
                                             ?: error("Encrypted media reference has no file ID"),
                                         contentKey = value["contentKey"]?.jsonPrimitive?.contentOrNullSafe()
                                             ?.takeIf { it.isNotBlank() }
-                                            ?: error("Encrypted media reference has no wrapped key"),
+                                            ?: error("Encrypted media reference has no content key"),
                                     )
                                 }
                         val outerAttachments = obj["attaches"]?.jsonArray.orEmptyList()
@@ -3563,9 +3563,8 @@ class MaxClient(
                         ) {
                             "Encrypted media keys do not match the server attachment list"
                         }
-                        // Consume and persist wrapped keys now, in the same order they
-                        // were encrypted. Delaying this until a tap could let Signal's
-                        // bounded skipped-message-key cache evict old media-key messages.
+                        // Persist the content keys from the authenticated parent body.
+                        // They are protected by the same Signal message as the file IDs.
                         e2eeController.cacheMediaContentKeys(chatId, mediaReferences)
                         decryptedE2EEMedia = mediaReferences
                         decryptedE2EE = true

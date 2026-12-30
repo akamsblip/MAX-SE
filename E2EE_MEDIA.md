@@ -57,7 +57,7 @@ MAX can still observe account IDs, chat IDs, sender/recipient relationships, tim
 1. Verify Gradle/API compatibility and produce a successful Android build.
 2. Test two independently installed Android devices through manual pairing in both directions.
 3. Verify captured server/CDN traffic for text, media upload, and media download contains no plaintext or original media metadata.
-4. Test tampering, invalid tags, duplicate delivery, replay, out-of-order messages and wrapped media-key handling.
+4. Test tampering, invalid tags, duplicate delivery, replay, out-of-order messages and media content-key handling.
 5. Test process termination during encryption, upload, key promotion, download, decryption, and save; confirm no plaintext temp file survives the next startup.
 6. Review every MAX protocol path and local surface for plaintext exposure, including notifications, diagnostics, logs, caches, search, exports, crash reports, and backups.
 7. Implement a reliable key rotation/recovery model and pre-key replenishment.
