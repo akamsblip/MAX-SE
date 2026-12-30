@@ -1,4 +1,4 @@
-rootProject.name = "Avenarius"
+rootProject.name = "MAX SE"
 
 pluginManagement {
     repositories {

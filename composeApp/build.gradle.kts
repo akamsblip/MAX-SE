@@ -143,7 +143,7 @@ android {
             // install failure. Label override (see AndroidManifest) tells them apart.
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
-            manifestPlaceholders["appLabel"] = "Avenarius Dev"
+            manifestPlaceholders["appLabel"] = "MAX SE Dev"
         }
         getByName("release") {
             // R8 code shrinking + obfuscation. Library consumer rules (Ktor, Coil,
@@ -179,7 +179,7 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
-            packageName = "Avenarius"
+            packageName = "MAX SE"
             packageVersion = "1.0.0"
         }
     }
