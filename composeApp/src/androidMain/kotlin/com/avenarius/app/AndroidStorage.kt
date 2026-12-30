@@ -66,6 +66,10 @@ class AndroidStorage(
         activeUserId = userId
     }
 
+    fun clearLocalUserId() {
+        activeUserId = null
+    }
+
     private fun currentBlobDir(): File =
         File(blobRootDir, activeUserId?.toString() ?: "unassigned")
 

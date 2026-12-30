@@ -30,6 +30,7 @@ class AndroidE2EEController(
 
     override fun clearLocalUserId() {
         store.clearLocalUserId()
+        appStorage.clearLocalUserId()
     }
 
     override fun isSecureChat(chatId: Long): Boolean = store.isSecureChat(chatId)
