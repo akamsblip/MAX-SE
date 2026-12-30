@@ -150,6 +150,17 @@ internal object AndroidMediaPipeline {
                     FileOutputStream(restoredFile).use { output -> copyCancellable(input, output) }
                 }
 
+                require(header.kind in E2EEMediaKind.entries.map { it.name }) {
+                    "Unsupported encrypted media kind"
+                }
+                require(header.durationSeconds >= 0 && header.originalSize >= -1L) {
+                    "Invalid encrypted media metadata"
+                }
+                if (header.originalSize >= 0L) {
+                    require(restoredFile.length() == header.originalSize) {
+                        "Decrypted media size does not match its authenticated metadata"
+                    }
+                }
                 val safeName = safeFileName(header.fileName)
                 val safeMime = normalizeMime(header.mime)
                 DecryptedE2EEMedia(

@@ -228,7 +228,10 @@ private fun copyToCache(
 internal fun clearMediaTempFiles(context: Context) {
     runCatching {
         File(context.cacheDir, SHARED_MEDIA_DIR).deleteRecursively()
-        context.cacheDir.listFiles { f -> f.isFile && f.name.startsWith("capture_") }?.forEach { it.delete() }
+        context.cacheDir.listFiles { file ->
+            file.isFile &&
+                (file.name.startsWith("capture_") || file.name.startsWith("maxse_"))
+        }?.forEach { it.delete() }
     }
 }
 
