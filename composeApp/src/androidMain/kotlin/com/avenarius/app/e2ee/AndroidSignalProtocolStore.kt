@@ -16,7 +16,6 @@ import org.signal.libsignal.protocol.kem.KEMKeyPair
 import org.signal.libsignal.protocol.kem.KEMKeyType
 import org.signal.libsignal.protocol.state.IdentityKeyStore
 import org.signal.libsignal.protocol.state.KyberPreKeyRecord
-import org.signal.libsignal.protocol.state.PreKeyBundle
 import org.signal.libsignal.protocol.state.PreKeyRecord
 import org.signal.libsignal.protocol.state.SessionRecord
 import org.signal.libsignal.protocol.state.SignalProtocolStore
@@ -495,9 +494,8 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
     }
 
     /**
-     * Keep a local, Keystore-encrypted copy of our own sent plaintext. The server
-     * echoes our ciphertext back, but the sender's Signal ratchet cannot decrypt
-     * its own outgoing message as an incoming one.
+     * Keep a Keystore-encrypted local copy of successfully decrypted text. This
+     * handles own outgoing echoes and already-processed incoming messages in history.
      */
     fun cacheDecryptedText(
         chatId: Long,
@@ -522,7 +520,7 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(ciphertextJson.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
-        readBytes("local-sent-text." + chatId + "." + digest)
+        readBytes("cached-decrypted-text." + chatId + "." + digest)
     }
 
 }

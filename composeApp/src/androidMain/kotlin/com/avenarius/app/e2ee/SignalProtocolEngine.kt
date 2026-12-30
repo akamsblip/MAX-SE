@@ -103,9 +103,9 @@ data class SignalCiphertextPayload(
  * Small, synchronous facade over libsignal. All calls create a fresh Signal
  * cipher/builder because those libsignal objects are not thread-safe.
  *
- * This facade is not yet wired into MaxClient/ViewModel. The caller must not
- * send plaintext when this API fails, and must not treat the session as secure
- * until the peer fingerprint was verified through a trusted external channel.
+ * The Android controller calls this facade from the MAX text-message path.
+ * Callers must not send plaintext when an operation fails, and must not treat
+ * a session as secure until the peer fingerprint was verified out of band.
  */
 class SignalProtocolEngine(
     private val store: AndroidSignalProtocolStore
