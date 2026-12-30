@@ -128,9 +128,6 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
     private fun encode(value: ByteArray): String =
         Base64.encodeToString(value, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
 
-    private fun decode(value: String): ByteArray =
-        Base64.decode(value, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-
     private fun addressSuffix(address: SignalProtocolAddress): String =
         encode(address.name.toByteArray(Charsets.UTF_8)) + "." + address.deviceId
 

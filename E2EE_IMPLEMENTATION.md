@@ -1,53 +1,39 @@
-# MAX SE — E2EE implementation audit
+# MAX SE — E2EE implementation status
 
-Status: dependency groundwork only. Signal artifacts are declared, but Signal sessions, encryption, decryption, and E2EE UI are not implemented. This repository is **not an E2EE messenger**.
+**Status: protocol and cryptographic building blocks are present, but the MAX application transport is not yet connected to them. MAX SE must not be described or used as an end-to-end encrypted messenger yet.**
 
-## What the current client transport allows
+## Added building blocks
 
-The current MAX client sends outgoing text in the `message.text` field of `OP_SEND_MESSAGE`. Formatting (`elements`), attachments (`attaches`), and reply metadata (`link`) are separate fields. This gives MAX SE a possible transport slot for a versioned ciphertext envelope in text messages, but it does not by itself provide encryption or key exchange.
+- `org.signal:libsignal-android` and `org.signal:libsignal-client` are pinned to `0.86.5`.
+- `AndroidSignalProtocolStore` implements Signal's identity, session, pre-key, signed-pre-key, Kyber pre-key, and sender-key storage interfaces. Serialized protocol state is encrypted with AES-256-GCM under a non-exportable Android Keystore key.
+- The store creates a local Signal identity and PQXDH pre-key bundle (including a signed EC pre-key and a Kyber pre-key). The bundle payload contains public keys only; private records remain local.
+- Peer identity is **not trusted on first use**. The caller must compare the complete raw libsignal identity-key fingerprint through a separate trusted channel and explicitly pin it. A mismatched or changed identity is rejected; replacement requires explicit confirmation of both old and new fingerprints and invalidates the existing session.
+- `SignalProtocolEngine` exposes the libsignal session-establishment, encryption, and decryption operations. It accepts only Signal whisper/pre-key ciphertext types and rejects other types.
+- `MediaCipher` provides an AES-256-GCM envelope for a complete packaged media payload. It requires a content key supplied by the caller; it does not generate or distribute that key.
 
-The current ViewModel has several send paths: ordinary text, media captions, voice/video recordings, stickers, polls and other attachments. Encrypting only the ordinary text callback would leave other paths outside the E2EE boundary.
+The fingerprint exposed here is libsignal's serialized identity-key hex fingerprint. It is **not** presented as Signal's numeric safety number. The entire fingerprint must be compared exactly through a trusted out-of-band channel.
 
-Incoming history is parsed into the normal `Message` model. A complete implementation must decrypt before messages reach UI, search, previews, notifications, cache and persistence. It must also avoid accidentally displaying ciphertext as ordinary text.
+## Not yet connected
 
-## Required interoperable scope
+The added classes are not called from `MaxClient` or `AppViewModel`. Therefore the existing MAX transport still sends ordinary messages and attachments using its existing paths. The new code does not intercept or protect any live chat traffic yet.
 
-The target is **one-to-one conversations between two MAX SE installations**, with text and every supported media type protected. A text-only milestone must never imply that media is protected.
+The remaining release blockers are:
 
-1. Each installation creates and stores its own Signal identity and protocol state locally.
-2. The two users authenticate each other's identity out of band (QR/fingerprint verification). Do not trust an unverified key received from the chat server.
-3. Because this repository currently has no implemented MAX pre-key publication/fetch API, the first version must not pretend the MAX server is a Signal pre-key directory. A QR-based bootstrap or a separately designed authenticated key exchange is required.
-4. Use a maintained, reviewed Signal Protocol implementation. Do not write a home-grown ratchet, key derivation, or AEAD scheme.
-5. Encrypt the complete text payload before placing it in `message.text`; use a versioned envelope and reject malformed/unknown versions.
-6. Encrypt actual media bytes on-device **before upload**. Upload only ciphertext; protect filenames, MIME metadata, captions, thumbnails, and preview metadata too.
-7. Decrypt and authenticate media only on recipient devices. Decrypt incoming message envelopes before rendering; never fall back to plaintext if authentication fails.
-8. Cover replies, edits, forwards, polls, stickers, photos, videos, files, voice/video notes, and every other send path. Unsupported paths must be blocked in E2EE conversations.
-9. Test two independent installations, replay/out-of-order delivery, reinstall/recovery, identity changes, tampering, large files, and server-observed message/upload payloads.
+1. Add a user-facing peer verification flow and a safe way to exchange public pre-key bundles. No MAX server key-directory or authenticated bundle publication/fetch protocol is implemented.
+2. Route every supported outgoing and incoming message through `SignalProtocolEngine` before/after MAX transport. No plaintext fallback is allowed when a session is missing, a key changes, or authentication fails.
+3. Encrypt media bytes and all sensitive metadata before upload; wrap the media content key to each intended recipient using the Signal session. Connect download/decryption and ensure the server receives ciphertext only.
+4. Block unsupported message paths in E2EE chats: edits, replies, forwards, polls, stickers, bots, link previews, voice/video notes, and any unhandled attachment type.
+5. Decrypt before UI, notifications, search, previews, caches, backups, and exports. Review logs for plaintext leakage.
+6. Test two independent Android installations, first-contact verification, tampering, replay/duplicate delivery, out-of-order messages, identity replacement, large media, and server-observed network payloads.
 
-## Features that remain disabled until implemented and tested
+## Backup handling
 
-- Groups and multi-device fan-out.
-- Any media upload that cannot be encrypted before leaving the device.
-- Edits, forwards, polls, stickers, bot interactions, and link previews unless their complete payloads are protected.
-- Search indexing, notification previews, local caches, backups, and export unless they avoid plaintext leakage.
-- Recovery and migration between devices.
+The Signal SharedPreferences file is excluded from both cloud backup and device-to-device transfer. Its contents are encrypted with a non-exportable Android Keystore key; copying the encrypted preferences without that key would produce unusable protocol state. This exclusion does not disable backups for the rest of the application.
 
-These features must be blocked or clearly marked as non-E2EE while the first text-only scope is enabled. Never silently mix encrypted and plaintext content in a conversation advertised as secure.
+## Licensing
 
-## Dependency and licensing decision
-
-The official `org.signal:libsignal-android` and `org.signal:libsignal-client` artifacts are declared at version `0.86.5`. The project license is AGPL-3.0. Declaring artifacts does not implement or enable E2EE; API integration, platform packaging, key storage, authenticated bootstrap, and protocol tests remain required.
+The project uses AGPL-3.0 and declares the official Signal artifacts at version `0.86.5`. The presence of these dependencies and helper classes does not mean E2EE is enabled.
 
 ## Security release gate
 
-Do not label a build “E2EE”, display a secure badge, or claim that MAX cannot read its messages until all of the following are true:
-
-- both clients establish and verify the same peer identity;
-- plaintext is never sent to the MAX transport for an E2EE conversation;
-- all supported message paths are either encrypted or explicitly unavailable;
-- encrypted payloads are authenticated and replay handling is tested;
-- local protocol state and identity secrets are protected;
-- two-device interoperability tests pass;
-- a review confirms no plaintext leaks through notifications, logs, caches, previews or attachments.
-
-Until then, MAX SE is an unofficial MAX client with an E2EE implementation plan, not an E2EE messenger.
+Do not display an E2EE badge or claim that MAX cannot read messages until all message and media paths are connected, peer identities are verified, the MAX server receives only ciphertext, local and auxiliary plaintext leaks are addressed, and two-device interoperability/security tests pass. The current implementation is an **integration foundation only**.

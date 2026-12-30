@@ -1,35 +1,30 @@
 # MAX SE security status
 
-## Important: end-to-end encryption is not implemented yet
+## Important: end-to-end encryption is not enabled
 
-Signal dependencies are declared, but MAX SE does not yet create Signal sessions or encrypt/decrypt messages and media. Do not treat conversations as end-to-end encrypted.
+MAX SE currently has Signal Protocol and media-encryption building blocks, but they are **not connected to the live MAX message or attachment transport**. Existing conversations are not end-to-end encrypted. The current MAX transport can still send ordinary text and attachments to MAX servers.
 
-MAX SE is currently an unofficial client of the MAX service. Its existing message
-transport sends ordinary message text to the MAX servers. TLS protects the
-connection in transit, but it does not prevent the service from accessing message
-contents.
+Do not use this build for confidential conversations and do not describe it as an E2EE messenger.
 
-Do not use this build for confidential conversations and do not describe it as an
-E2EE messenger.
+## Implemented foundation
+
+- Signal Protocol 0.86.5 dependencies.
+- Android Keystore-backed AES-256-GCM encryption for serialized Signal identity, session, pre-key, signed-pre-key, Kyber-pre-key, and sender-key state.
+- PQXDH public pre-key bundle generation.
+- Strict peer identity pinning: first-use keys are not trusted automatically; the complete identity-key fingerprint must be verified out of band. A key change invalidates the current session and requires explicit re-verification.
+- A Signal session facade for establishing sessions and encrypting/decrypting Signal message payloads.
+- An AES-256-GCM media envelope primitive requiring a content key supplied by a future Signal integration.
+
+These are foundations, not a complete secure messaging feature. In particular, media upload/download is not yet wired to the media cipher, and no public pre-key bundle service or verification UI is connected.
 
 ## Requirements before E2EE can be enabled
 
-A secure implementation must include all of the following:
+- User-facing, authenticated exchange and verification of identity/pre-key material.
+- Every outgoing and incoming message path must use the Signal session. Missing sessions, unknown ciphertext types, changed identities, and authentication failures must stop delivery/display rather than fall back to plaintext.
+- Encrypt actual attachment bytes before upload, and protect filename, MIME type, captions, thumbnails, previews, and content keys.
+- Cover edits, replies, forwards, polls, stickers, bot interactions, voice/video notes, notifications, caches, search, backups, and exports.
+- Replay/duplicate handling, key rotation, device migration/recovery policy, and safe invalidation on identity changes.
+- Tests between two independently installed Android clients and verification that the MAX server sees only ciphertext for E2EE conversations.
+- Independent security review before making any user-facing E2EE claim.
 
-- authenticated identity and device keys, with private keys protected by Android
-  Keystore;
-- a reviewed asynchronous key agreement and ratchet protocol (for example, a
-  maintained Signal-protocol implementation), not custom cryptographic primitives;
-- a verified identity-key exchange, including QR/fingerprint comparison, so the
-  service cannot silently substitute keys;
-- encryption and authentication of message bodies and actual attachment bytes before upload; filenames, MIME metadata, captions, thumbnails, and previews must also be protected;
-- strict handling of edits, replies, forwards, group membership changes, backups,
-  notifications, and multi-device sessions;
-- replay protection, key rotation, recovery behaviour, and clear warnings for
-  unverified contacts;
-- interoperability tests between two independently installed MAX SE devices,
-  plus tests proving that the server only receives ciphertext.
-
-Until those requirements are met and independently reviewed, E2EE must remain
-disabled. A ciphertext-looking prefix or a local-only encryption demo is not
-evidence of end-to-end security.
+Until these requirements are completed and tested, E2EE must remain disabled. A ciphertext-looking prefix or a local encryption helper is not evidence of end-to-end security.

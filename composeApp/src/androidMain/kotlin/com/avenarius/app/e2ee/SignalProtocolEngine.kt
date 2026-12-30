@@ -2,6 +2,9 @@ package com.avenarius.app.e2ee
 
 import android.util.Base64
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.signal.libsignal.protocol.IdentityKey
 import org.signal.libsignal.protocol.SessionBuilder
 import org.signal.libsignal.protocol.SessionCipher
@@ -56,6 +59,15 @@ data class SignalPreKeyBundlePayload(
 
     /** Raw libsignal identity-key hex fingerprint; compare the entire value. */
     fun identityFingerprint(): String = peerIdentity().fingerprint
+
+    fun toJson(): String = Json.encodeToString(this)
+
+    companion object {
+        fun fromJson(json: String): SignalPreKeyBundlePayload {
+            require(json.length <= 32 * 1024) { "Signal pre-key bundle is too large" }
+            return Json.decodeFromString(json)
+        }
+    }
 }
 
 /** Signal ciphertext to be transported as opaque content, never as plaintext. */
@@ -77,6 +89,15 @@ data class SignalCiphertextPayload(
     fun bytes(): ByteArray {
         val flags = Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
         return Base64.decode(ciphertext, flags)
+    }
+
+    fun toJson(): String = Json.encodeToString(this)
+
+    companion object {
+        fun fromJson(json: String): SignalCiphertextPayload {
+            require(json.length <= 512 * 1024) { "Signal ciphertext envelope is too large" }
+            return Json.decodeFromString(json)
+        }
     }
 }
 
