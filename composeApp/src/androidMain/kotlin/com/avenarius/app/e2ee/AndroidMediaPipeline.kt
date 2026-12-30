@@ -12,6 +12,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -98,13 +100,15 @@ internal object AndroidMediaPipeline {
                     rawOutput.write(magic)
                     rawOutput.write(nonce)
                     CipherOutputStream(rawOutput, cipher).use { encryptedOutput ->
-                        DataOutputStream(encryptedOutput).use { dataOutput ->
-                            dataOutput.writeInt(headerBytes.size)
-                            dataOutput.write(headerBytes)
-                            source.openChannel().toInputStream().use { input ->
-                                copyCancellable(input, dataOutput)
-                            }
+                        // Do not close DataOutputStream separately: closing it would
+                        // finalise GCM twice when the outer CipherOutputStream closes.
+                        val dataOutput = DataOutputStream(encryptedOutput)
+                        dataOutput.writeInt(headerBytes.size)
+                        dataOutput.write(headerBytes)
+                        source.openChannel().toInputStream().use { input ->
+                            copyCancellable(input, dataOutput)
                         }
+                        dataOutput.flush()
                     }
                 }
                 EncryptedFile(
