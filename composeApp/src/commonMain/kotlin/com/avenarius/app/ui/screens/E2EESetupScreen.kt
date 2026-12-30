@@ -70,6 +70,11 @@ internal fun E2EESetupScreen(
 
         Text("Сквозное шифрование", style = MaterialTheme.typography.headlineSmall)
         Text(chatTitle, style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Экспериментальная функция: сборка, обмен между двумя устройствами и независимая проверка безопасности ещё не подтверждены. Не используй её для критически важных секретов.",
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
         Text("MAX user ID этого устройства: $localUserId")
         Text("ID диалога: $chatId")
 
