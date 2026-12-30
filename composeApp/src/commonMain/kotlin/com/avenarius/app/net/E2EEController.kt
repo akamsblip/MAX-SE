@@ -53,8 +53,8 @@ interface E2EEController {
     ): PreparedE2EEMedia
 
     /**
-     * After upload succeeds, persist the key under the MAX file ID and create
-     * its Signal ciphertext envelope for the parent message body.
+     * After upload succeeds, persist the key under the MAX file ID and return its
+     * Base64 form for inclusion inside the parent Signal-encrypted body.
      */
     fun rememberUploadedMediaKey(chatId: Long, fileId: Long, localKeyHandle: String): String
 
@@ -62,8 +62,7 @@ interface E2EEController {
     fun discardPreparedMedia(prepared: PreparedE2EEMedia)
 
     /**
-     * Unwrap every media content key immediately after the parent Signal message is
-     * decrypted, before later ratchet messages can evict skipped message keys.
+     * Persist each media content key from the authenticated parent Signal message body.
      */
     fun cacheMediaContentKeys(chatId: Long, references: List<E2EEMediaReference>)
 
@@ -72,7 +71,7 @@ interface E2EEController {
         chatId: Long,
         fileId: Long,
         url: String,
-        wrappedContentKey: String,
+        contentKey: String,
         onProgress: ((Float) -> Unit)? = null,
     ): DecryptedE2EEMedia
 }
@@ -132,7 +131,7 @@ object DisabledE2EEController : E2EEController {
         chatId: Long,
         fileId: Long,
         url: String,
-        wrappedContentKey: String,
+        contentKey: String,
         onProgress: ((Float) -> Unit)?,
     ): DecryptedE2EEMedia = error("Медиа-E2EE доступно только в Android-сборке")
 }

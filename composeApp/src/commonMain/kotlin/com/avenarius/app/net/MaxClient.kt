@@ -2708,7 +2708,7 @@ class MaxClient(
             !secureChat ||
                 (
                     secureFiles.size == attaches.size &&
-                        secureFiles.all { it.fileId > 0L && !it.wrappedContentKey.isNullOrBlank() }
+                        secureFiles.all { it.fileId > 0L && !it.contentKey.isNullOrBlank() }
                 )
         ) {
             "В защищённом чате разрешены только вложения, зашифрованные до загрузки и снабжённые Signal-ключом."
@@ -2728,7 +2728,7 @@ class MaxClient(
                             secureFiles.forEach { file ->
                                 addJsonObject {
                                     put("fileId", file.fileId)
-                                    put("wrappedContentKey", file.wrappedContentKey!!)
+                                    put("contentKey", file.contentKey!!)
                                 }
                             }
                         }
@@ -3539,7 +3539,7 @@ class MaxClient(
                                     E2EEMediaReference(
                                         fileId = value["fileId"]?.jsonPrimitive?.longOrNullSafe()
                                             ?: error("Encrypted media reference has no file ID"),
-                                        wrappedContentKey = value["wrappedContentKey"]?.jsonPrimitive?.contentOrNullSafe()
+                                        contentKey = value["contentKey"]?.jsonPrimitive?.contentOrNullSafe()
                                             ?.takeIf { it.isNotBlank() }
                                             ?: error("Encrypted media reference has no wrapped key"),
                                     )

@@ -463,11 +463,11 @@ data class StickerShelf(
     val recent: List<Long>,
 )
 
-/** A per-file content key wrapped in a Signal message inside the encrypted chat envelope. */
+/** Base64 per-file content key carried inside the parent Signal-encrypted chat envelope. */
 @Serializable
 data class E2EEMediaReference(
     val fileId: Long,
-    val wrappedContentKey: String,
+    val contentKey: String,
 )
 
 /** A file attachment on a received message (downloadable via FILE_DOWNLOAD). */

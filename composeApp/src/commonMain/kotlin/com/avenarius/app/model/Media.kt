@@ -75,8 +75,8 @@ sealed interface OutAttach {
 
     data class File(
         val fileId: Long,
-        /** Present only in a secure chat; this value is a Signal ciphertext envelope. */
-        val wrappedContentKey: String? = null,
+        /** Present only in a secure chat; Base64 key is placed inside the parent Signal-encrypted message body. */
+        val contentKey: String? = null,
     ) : OutAttach
 
     /** A voice message: the upload token plus how long it runs. */
