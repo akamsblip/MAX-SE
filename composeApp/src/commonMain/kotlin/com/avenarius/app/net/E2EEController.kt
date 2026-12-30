@@ -11,6 +11,9 @@ interface E2EEController {
     /** Called when MAX resolves the signed-in account ID during sync. */
     fun setLocalUserId(userId: Long)
 
+    /** Clears account binding when the MAX client cannot identify the local account unambiguously. */
+    fun clearLocalUserId()
+
     fun isSecureChat(chatId: Long): Boolean
 
     fun localIdentityFingerprint(): String
@@ -37,6 +40,8 @@ interface E2EEController {
 /** Used by desktop and tests that do not install the Android Signal runtime. */
 object DisabledE2EEController : E2EEController {
     override fun setLocalUserId(userId: Long) = Unit
+
+    override fun clearLocalUserId() = Unit
 
     override fun isSecureChat(chatId: Long): Boolean = false
 

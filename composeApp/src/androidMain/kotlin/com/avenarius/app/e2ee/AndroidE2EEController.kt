@@ -28,6 +28,10 @@ class AndroidE2EEController(
         appStorage.setLocalUserId(userId)
     }
 
+    override fun clearLocalUserId() {
+        store.clearLocalUserId()
+    }
+
     override fun isSecureChat(chatId: Long): Boolean = store.isSecureChat(chatId)
 
     override fun localIdentityFingerprint(): String = store.localIdentityFingerprint()
@@ -52,7 +56,7 @@ class AndroidE2EEController(
             require(!store.isSecureChat(chatId)) {
                 "Этот диалог уже сопряжён. Повторное сопряжение и ротация ключей пока не поддерживаются."
             }
-            setLocalUserId(localUserId)
+            store.requireCurrentLocalUserId(localUserId)
             val bundle = SignalPreKeyBundlePayload.fromJson(peerBundleJson)
             val address = SignalProtocolAddress(peerUserId.toString(), bundle.deviceId)
             engine.establishSession(address, bundle, confirmedFingerprint)

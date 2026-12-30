@@ -2494,7 +2494,19 @@ class MaxClient(
         dialogParticipantIds.forEach { set -> set.forEach { id -> freq[id] = (freq[id] ?: 0) + 1 } }
         val myId = freq.maxByOrNull { it.value }?.key ?: 0L
         this.myId = myId // parseChat resolves dialog partners against this
-        if (myId > 0L) e2eeController.setLocalUserId(myId)
+
+        // E2EE must not trust the heuristic when two participants have equal
+        // frequency (for example, a new account with only one direct dialog).
+        val rankedParticipants = freq.entries.sortedByDescending { it.value }
+        val verifiedLocalId =
+            rankedParticipants.firstOrNull()
+                ?.takeIf { rankedParticipants.size == 1 || it.value > rankedParticipants[1].value }
+                ?.key
+        if (verifiedLocalId != null && verifiedLocalId > 0L) {
+            e2eeController.setLocalUserId(verifiedLocalId)
+        } else {
+            e2eeController.clearLocalUserId()
+        }
 
         // Names for the id->name map (dialog titles) and the Contacts page: fetch the
         // dialog partners (and ourselves, for the account card) by id.

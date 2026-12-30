@@ -161,6 +161,16 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
         activeLocalUserId = userId
     }
 
+    fun clearLocalUserId() {
+        activeLocalUserId = null
+    }
+
+    fun requireCurrentLocalUserId(userId: Long) {
+        require(activeLocalUserId == userId) {
+            "Не удалось однозначно определить ID текущего аккаунта MAX; сопряжение отключено"
+        }
+    }
+
     private fun requireLocalUserId(): Long =
         activeLocalUserId ?: error("MAX account ID has not been initialized")
 
