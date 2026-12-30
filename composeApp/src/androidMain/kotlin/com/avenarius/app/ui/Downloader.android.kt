@@ -13,6 +13,8 @@ import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import com.avenarius.app.Session
+import com.avenarius.app.model.MediaContent
+import io.ktor.utils.io.jvm.javaio.toInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -192,5 +194,23 @@ private fun mainToast(
 ) {
     Handler(Looper.getMainLooper()).post {
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    }
+}
+
+
+/** Writes an authenticated, already-decrypted private media handle to Downloads. */
+actual suspend fun saveMediaContentToDevice(
+    content: MediaContent,
+    fileName: String,
+    mime: String,
+    onProgress: ((Float) -> Unit)?,
+): String? {
+    val context = Session.appContext
+    val safeName = sanitizeFileName(fileName)
+    val resolvedMime = mimeOf(safeName, mime)
+    return withContext(Dispatchers.IO) {
+        content.openChannel().toInputStream().use { input ->
+            saveToDownloads(context, safeName, resolvedMime, input, content.size, onProgress)
+        }
     }
 }
