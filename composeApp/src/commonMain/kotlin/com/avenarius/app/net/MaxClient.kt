@@ -2667,9 +2667,14 @@ class MaxClient(
                     put("getMessages", true)
                 },
             )
+        // Signal ratchets are stateful: decrypt the raw server records in ascending
+        // message-time order, not after parsing a potentially newest-first page.
         return payload["messages"]
             ?.jsonArray
             .orEmptyList()
+            .sortedBy { element ->
+                (element as? JsonObject)?.get("time")?.jsonPrimitive?.longOrNullSafe() ?: 0L
+            }
             .mapNotNull { parseMessage(it.jsonObject, chatId) }
             .sortedBy { it.time }
     }
