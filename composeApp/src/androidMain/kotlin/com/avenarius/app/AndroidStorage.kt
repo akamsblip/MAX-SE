@@ -130,7 +130,10 @@ class AndroidStorage(
         key: String,
         value: String?,
     ) {
-        if (!isCurrentAccountKey(key)) return
+        // Deletion is always allowed for the exact key supplied by the caller.
+        // This lets logout erase the previous account's drafts even after the
+        // active account binding was cleared because MAX identity was ambiguous.
+        if (value != null && !isCurrentAccountKey(key)) return
         prefs.edit().apply {
             if (value == null) remove(key) else putString(key, value)
         }.apply()
