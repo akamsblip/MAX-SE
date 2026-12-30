@@ -84,6 +84,11 @@ data class SignalCiphertextPayload(
                 Base64.encodeToString(message.serialize(), flags)
             )
         }
+
+        fun fromJson(json: String): SignalCiphertextPayload {
+            require(json.length <= 512 * 1024) { "Signal ciphertext envelope is too large" }
+            return Json.decodeFromString(json)
+        }
     }
 
     fun bytes(): ByteArray {
@@ -92,13 +97,6 @@ data class SignalCiphertextPayload(
     }
 
     fun toJson(): String = Json.encodeToString(this)
-
-    companion object {
-        fun fromJson(json: String): SignalCiphertextPayload {
-            require(json.length <= 512 * 1024) { "Signal ciphertext envelope is too large" }
-            return Json.decodeFromString(json)
-        }
-    }
 }
 
 /**
