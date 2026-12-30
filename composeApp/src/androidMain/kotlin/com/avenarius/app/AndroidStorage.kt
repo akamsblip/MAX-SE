@@ -3,7 +3,6 @@ package com.avenarius.app
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.Base64
 import com.avenarius.app.data.AppStorage
 import com.avenarius.app.data.blobFilesSize
 import com.avenarius.app.data.deleteAllBlobFiles
@@ -61,7 +60,7 @@ class AndroidStorage(
     }
 
     private fun blobFile(name: String): File {
-        require(name.isNotBlank() && '/' !in name && '\\\\' !in name && name != "." && name != "..") {
+        require(name.isNotBlank() && '/' !in name && name.none { it.code == 92 } && name != "." && name != "..") {
             "Invalid blob name"
         }
         return File(blobDir, name)
