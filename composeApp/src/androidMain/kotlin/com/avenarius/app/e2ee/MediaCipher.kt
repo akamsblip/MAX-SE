@@ -26,6 +26,9 @@ object MediaCipher {
     private val MAGIC = byteArrayOf(0x4d, 0x58, 0x4d, 0x31) // MXM1
     private val random = SecureRandom()
 
+    /** Generates a fresh 256-bit content key. Generate a new key for every media object. */
+    fun newContentKey(): ByteArray = ByteArray(KEY_BYTES).also(random::nextBytes)
+
     /** Encrypts an already packaged media payload. Returns a versioned envelope. */
     fun encrypt(contentKey: ByteArray, plaintext: ByteArray): ByteArray {
         require(contentKey.size == KEY_BYTES) { "Content key must be 256 bits" }

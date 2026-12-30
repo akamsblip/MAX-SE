@@ -131,6 +131,28 @@ class SignalProtocolEngine(
         return SignalCiphertextPayload.from(message)
     }
 
+    /** Wrap a per-file AES content key for this peer using the established Signal session. */
+    fun encryptMediaContentKey(
+        remoteAddress: SignalProtocolAddress,
+        contentKey: ByteArray
+    ): SignalCiphertextPayload {
+        require(contentKey.size == 32) { "Media content key must be 256 bits" }
+        return encrypt(remoteAddress, contentKey)
+    }
+
+    /** Unwrap a media content key. Invalid lengths are rejected and the bytes are cleared. */
+    fun decryptMediaContentKey(
+        remoteAddress: SignalProtocolAddress,
+        encryptedKey: SignalCiphertextPayload
+    ): ByteArray {
+        val contentKey = decrypt(remoteAddress, encryptedKey)
+        if (contentKey.size != 32) {
+            contentKey.fill(0)
+            throw SecurityException("Invalid media content key")
+        }
+        return contentKey
+    }
+
     fun decrypt(
         remoteAddress: SignalProtocolAddress,
         encrypted: SignalCiphertextPayload
