@@ -1,6 +1,11 @@
 package com.avenarius.app.e2ee
 
 import android.content.Context
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import com.avenarius.app.AndroidStorage
 import com.avenarius.app.net.E2EEController
 import com.avenarius.app.model.DecryptedE2EEMedia
@@ -26,6 +31,7 @@ class AndroidE2EEController(
     private val appContext = context.applicationContext
     private val store = AndroidSignalProtocolStore(appContext)
     private val engine = SignalProtocolEngine(store)
+    private val envelopeJson = Json { ignoreUnknownKeys = true }
     private val chatLocks = ConcurrentHashMap<Long, Any>()
 
     private fun chatLock(chatId: Long): Any = chatLocks.computeIfAbsent(chatId) { Any() }
@@ -86,15 +92,62 @@ class AndroidE2EEController(
 
     override fun decryptText(chatId: Long, ciphertextJson: String): ByteArray =
         synchronized(chatLock(chatId)) {
-            // Own outgoing messages are echoed by MAX. Replayed incoming messages are
-            // also served from the Keystore-encrypted local cache after first decrypt.
-            store.cachedDecryptedText(chatId, ciphertextJson)?.let { return@synchronized it }
-            val address = store.securePeerAddress(chatId)
-                ?: error("Нет проверенной Signal-сессии для этого диалога")
-            engine.decrypt(address, SignalCiphertextPayload.fromJson(ciphertextJson)).also { plaintext ->
-                store.cacheDecryptedText(chatId, ciphertextJson, plaintext)
+            // Save the body before consuming the earlier wrapped media-key messages.
+            // If the process dies between these operations, history replay reads this
+            // local body and can finish unwrapping the media keys without replaying the
+            // already-consumed body ciphertext through the Signal ratchet.
+            val plaintext =
+                store.cachedDecryptedText(chatId, ciphertextJson)
+                    ?: run {
+                        val address = store.securePeerAddress(chatId)
+                            ?: error("Нет проверенной Signal-сессии для этого диалога")
+                        engine.decrypt(address, SignalCiphertextPayload.fromJson(ciphertextJson)).also {
+                            store.cacheDecryptedText(chatId, ciphertextJson, it)
+                        }
+                    }
+            cacheMediaKeysFromEnvelope(chatId, plaintext)
+            plaintext
+        }
+
+    /**
+     * Unwrap media keys under the same per-chat ratchet lock as the parent body.
+     * These Signal messages were encrypted immediately before the parent body,
+     * so process them now, in envelope order, before another message can advance
+     * the session and evict its bounded skipped-message keys.
+     */
+    private fun cacheMediaKeysFromEnvelope(chatId: Long, plaintext: ByteArray) {
+        val root = envelopeJson.parseToJsonElement(plaintext.decodeToString()).jsonObject
+        val media = root["media"]?.jsonArray ?: return
+        if (media.isEmpty()) return
+        val address = store.securePeerAddress(chatId)
+            ?: error("Нет проверенной Signal-сессии для этого диалога")
+        val seenFileIds = mutableSetOf<Long>()
+        media.forEach { element ->
+            val entry = element.jsonObject
+            val fileId = entry["fileId"]?.jsonPrimitive?.longOrNull
+                ?: error("Encrypted media reference has no file ID")
+            val wrappedKey = entry["wrappedContentKey"]?.jsonPrimitive?.content
+                ?.takeIf { it.isNotBlank() }
+                ?: error("Encrypted media reference has no wrapped key")
+            require(fileId > 0L && seenFileIds.add(fileId)) {
+                "Invalid or duplicate encrypted media file ID"
+            }
+            val cached = store.loadMediaContentKey(chatId, fileId)
+            if (cached != null) {
+                cached.fill(0)
+            } else {
+                val contentKey = engine.decryptMediaContentKey(
+                    address,
+                    SignalCiphertextPayload.fromJson(wrappedKey),
+                )
+                try {
+                    store.storeMediaContentKey(chatId, fileId, contentKey)
+                } finally {
+                    contentKey.fill(0)
+                }
             }
         }
+    }
 
     override suspend fun prepareMediaForUpload(
         chatId: Long,
