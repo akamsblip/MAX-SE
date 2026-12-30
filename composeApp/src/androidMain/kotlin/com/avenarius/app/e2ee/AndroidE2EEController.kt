@@ -157,7 +157,7 @@ class AndroidE2EEController(
         kind: E2EEMediaKind,
         durationSeconds: Int,
     ): PreparedE2EEMedia {
-        val address = store.securePeerAddress(chatId)
+        store.securePeerAddress(chatId)
             ?: error("Для этого диалога не установлена проверенная Signal-сессия")
         val encrypted = AndroidMediaPipeline.encryptForUpload(
             context = appContext,
@@ -170,14 +170,9 @@ class AndroidE2EEController(
         )
         val handle = UUID.randomUUID().toString()
         try {
-            val wrapped =
-                synchronized(chatLock(chatId)) {
-                    store.storePendingMediaKey(handle, encrypted.contentKey)
-                    engine.encryptMediaContentKey(address, encrypted.contentKey).toJson()
-                }
+            store.storePendingMediaKey(handle, encrypted.contentKey)
             return PreparedE2EEMedia(
                 content = encrypted.content,
-                wrappedContentKey = wrapped,
                 localKeyHandle = handle,
             )
         } catch (failure: Throwable) {
@@ -190,11 +185,21 @@ class AndroidE2EEController(
         }
     }
 
-    override fun rememberUploadedMediaKey(chatId: Long, fileId: Long, localKeyHandle: String) {
+    override fun rememberUploadedMediaKey(
+        chatId: Long,
+        fileId: Long,
+        localKeyHandle: String,
+    ): String =
         synchronized(chatLock(chatId)) {
-            store.promotePendingMediaKey(chatId, fileId, localKeyHandle)
+            val address = store.securePeerAddress(chatId)
+                ?: error("Нет проверенной Signal-сессии для этого диалога")
+            val key = store.promotePendingMediaKey(chatId, fileId, localKeyHandle)
+            try {
+                engine.encryptMediaContentKey(address, key).toJson()
+            } finally {
+                key.fill(0)
+            }
         }
-    }
 
     override fun discardPreparedMedia(prepared: PreparedE2EEMedia) {
         prepared.content.dispose()

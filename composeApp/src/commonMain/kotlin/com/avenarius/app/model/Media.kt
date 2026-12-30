@@ -110,12 +110,11 @@ enum class E2EEMediaKind { PHOTO, VIDEO, FILE, VOICE, VIDEO_NOTE }
 
 /**
  * A file encrypted locally before it enters the MAX upload path.
- * The random content key itself never crosses this model boundary; only its
- * Signal-encrypted envelope and a handle to a Keystore-protected local copy do.
+ * The random content key remains in the Keystore-protected pending store until
+ * its ciphertext upload succeeds and its key envelope is created.
  */
 class PreparedE2EEMedia(
     val content: MediaContent,
-    val wrappedContentKey: String,
     val localKeyHandle: String,
 )
 

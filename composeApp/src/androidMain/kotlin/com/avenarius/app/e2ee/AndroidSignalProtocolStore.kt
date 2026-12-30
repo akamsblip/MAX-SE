@@ -611,14 +611,14 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
         chatId: Long,
         fileId: Long,
         handle: String,
-    ) = synchronized(monitor) {
+    ): ByteArray = synchronized(monitor) {
         require(chatId != 0L && fileId > 0L) { "Invalid secure media reference" }
         val key = readBytes("pending-media-key." + handle)
             ?: error("Pending media key is missing")
         require(key.size == 32) { "Stored media content key is invalid" }
         writeBytes("media-content-key." + chatId + "." + fileId, key)
-        key.fill(0)
         removeValue("pending-media-key." + handle)
+        key
     }
 
     fun discardPendingMediaKey(handle: String) = synchronized(monitor) {

@@ -52,8 +52,11 @@ interface E2EEController {
         durationSeconds: Int = 0,
     ): PreparedE2EEMedia
 
-    /** Promote a pending local key to the uploaded MAX file ID, using Keystore-backed storage. */
-    fun rememberUploadedMediaKey(chatId: Long, fileId: Long, localKeyHandle: String)
+    /**
+     * After upload succeeds, persist the key under the MAX file ID and create
+     * its Signal ciphertext envelope for the parent message body.
+     */
+    fun rememberUploadedMediaKey(chatId: Long, fileId: Long, localKeyHandle: String): String
 
     /** Remove the local pending key and encrypted temp file after a failed upload. */
     fun discardPreparedMedia(prepared: PreparedE2EEMedia)

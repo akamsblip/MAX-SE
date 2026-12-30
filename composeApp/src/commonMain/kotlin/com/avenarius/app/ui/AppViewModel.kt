@@ -3272,13 +3272,14 @@ class AppViewModel(
                                 "application/octet-stream",
                                 onProgress,
                             )
-                        e2eeController.rememberUploadedMediaKey(
-                            send.chatId,
-                            uploaded.fileId,
-                            prepared!!.localKeyHandle,
-                        )
+                        val wrappedKey =
+                            e2eeController.rememberUploadedMediaKey(
+                                send.chatId,
+                                uploaded.fileId,
+                                prepared!!.localKeyHandle,
+                            )
                         keyPromoted = true
-                        uploaded.copy(wrappedContentKey = prepared!!.wrappedContentKey)
+                        uploaded.copy(wrappedContentKey = wrappedKey)
                     } else {
                         when (media.kind) {
                             PickedKind.PHOTO ->
@@ -3402,12 +3403,13 @@ class AppViewModel(
                                 "application/octet-stream",
                                 onProgress,
                             )
-                        e2eeController.rememberUploadedMediaKey(
-                            send.chatId,
-                            uploaded.fileId,
-                            prepared!!.localKeyHandle,
-                        )
-                        uploaded.copy(wrappedContentKey = prepared!!.wrappedContentKey)
+                        val wrappedKey =
+                            e2eeController.rememberUploadedMediaKey(
+                                send.chatId,
+                                uploaded.fileId,
+                                prepared!!.localKeyHandle,
+                            )
+                        uploaded.copy(wrappedContentKey = wrappedKey)
                     } else if (recording.isVideoNote) {
                         client.uploadVideoNote(recording.content, recording.durationSeconds, onProgress)
                     } else {
