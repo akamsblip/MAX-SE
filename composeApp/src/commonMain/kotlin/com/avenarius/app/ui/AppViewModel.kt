@@ -1268,11 +1268,13 @@ class AppViewModel(
                 _state.update { s ->
                     // Resolve a dialog's title from our contacts if the push lacked one.
                     val resolved =
-                        if (chat.isDialog && chat.title.startsWith("Диалог ") && s.account != null) {
-                            s.contacts[chat.id xor s.account.userId]?.let { chat.copy(title = it) } ?: chat
-                        } else {
-                            chat
-                        }
+                        sanitizeE2EEChatPreview(
+                            if (chat.isDialog && chat.title.startsWith("Диалог ") && s.account != null) {
+                                s.contacts[chat.id xor s.account.userId]?.let { chat.copy(title = it) } ?: chat
+                            } else {
+                                chat
+                            },
+                        )
 
                     // Mute state lives in the config, not on the chat object, and a title we
                     // already resolved beats the push's placeholder: keep ours.
@@ -2291,7 +2293,7 @@ class AppViewModel(
                 val result = client.sync(syncToken)
                 result.refreshedToken?.let { if (it != prefs.token) prefs.token = it }
                 _state.update {
-                    it.copy(chats = withLocalPins(result.chats), contacts = result.contacts, contactsList = result.contactsList)
+                    it.copy(chats = withLocalPins(result.chats).map(::sanitizeE2EEChatPreview), contacts = result.contacts, contactsList = result.contactsList)
                 }
             }
         }
@@ -2834,6 +2836,7 @@ class AppViewModel(
                 }
             Screen.SHARE_PICK -> cancelShare()
             Screen.ABOUT -> _state.update { it.copy(screen = Screen.CHATS) }
+            Screen.E2EE -> _state.update { it.copy(screen = Screen.CHAT) }
             Screen.TWOFA -> closeTwoFa()
             Screen.EDIT_PROFILE -> _state.update { it.leavingEditProfile() }
             Screen.PASSWORD_RESTORE -> cancelPasswordRestore()
@@ -2850,7 +2853,7 @@ class AppViewModel(
     ): Boolean =
         when (screen) {
             Screen.CHAT, Screen.USER, Screen.GROUP, Screen.CODE, Screen.PASSWORD, Screen.PASSWORD_RESTORE, Screen.REGISTER,
-            Screen.LOGIN_RESTRICTED, Screen.SHARE_PICK, Screen.ABOUT, Screen.EDIT_PROFILE, Screen.TWOFA,
+            Screen.LOGIN_RESTRICTED, Screen.SHARE_PICK, Screen.ABOUT, Screen.EDIT_PROFILE, Screen.TWOFA, Screen.E2EE,
             -> true
             Screen.CHATS -> tab != Tab.CHATS
             else -> false
@@ -2903,7 +2906,7 @@ class AppViewModel(
             extra(
                 it.copy(
                     account = result.account,
-                    chats = withLocalPins(result.chats),
+                    chats = withLocalPins(result.chats).map(::sanitizeE2EEChatPreview),
                     contacts = result.contacts,
                     contactsList = result.contactsList,
                     onlineUsers = result.online,
@@ -2971,6 +2974,10 @@ class AppViewModel(
         val chat = _state.value.currentChat ?: return
         val myId = _state.value.account?.userId ?: return
         if (items.isEmpty()) return
+        if (e2eeController.isSecureChat(chat.id)) {
+            _state.update { it.copy(notice = "Медиа в E2EE-диалоге заблокировано до шифрования загрузок и метаданных") }
+            return
+        }
         val replyToId = _state.value.replyingTo?.id
         // A message can only carry so many attachments (the official client caps it
         // with a server-set `max-attach-count`, 10 by default), so a bigger pick goes
@@ -3058,6 +3065,10 @@ class AppViewModel(
     private fun sendSolo(recording: SoloRecording) {
         val chat = _state.value.currentChat ?: return
         val myId = _state.value.account?.userId ?: return
+        if (e2eeController.isSecureChat(chat.id)) {
+            _state.update { it.copy(notice = "Голосовые и видео пока заблокированы до шифрования медиа до загрузки") }
+            return
+        }
         val send =
             OutgoingSend(
                 chatId = chat.id,
@@ -3417,6 +3428,10 @@ class AppViewModel(
 
     /** Begins forwarding several messages at once (multi-select); unsent ones are skipped. */
     fun startForward(msgs: List<Message>) {
+        if (msgs.any { e2eeController.isSecureChat(it.chatId) }) {
+            _state.update { it.copy(notice = "Пересылка из E2EE-диалога отключена: MAX использует ссылку на исходное сообщение") }
+            return
+        }
         val sendable = msgs.filter { it.id != null }
         if (sendable.isEmpty()) return
         _state.update { it.copy(forwarding = sendable, screen = Screen.SHARE_PICK) }
@@ -3438,6 +3453,10 @@ class AppViewModel(
     fun pickShareTarget(chat: Chat) {
         val media = _state.value.sharePending
         val fwd = _state.value.forwarding
+        if (e2eeController.isSecureChat(chat.id) && (media.isNotEmpty() || fwd.isNotEmpty())) {
+            _state.update { it.copy(notice = "Медиа и пересылка пока заблокированы в E2EE-диалоге") }
+            return
+        }
         _state.update { it.copy(sharePending = emptyList(), forwarding = emptyList(), stagedMedia = media) }
         openChat(chat)
         if (fwd.isNotEmpty()) {
