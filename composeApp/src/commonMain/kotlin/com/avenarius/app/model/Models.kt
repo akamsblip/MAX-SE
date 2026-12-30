@@ -463,6 +463,13 @@ data class StickerShelf(
     val recent: List<Long>,
 )
 
+/** A per-file content key wrapped in a Signal message inside the encrypted chat envelope. */
+@Serializable
+data class E2EEMediaReference(
+    val fileId: Long,
+    val wrappedContentKey: String,
+)
+
 /** A file attachment on a received message (downloadable via FILE_DOWNLOAD). */
 @Serializable
 data class FileAttach(
@@ -579,8 +586,10 @@ data class Message(
     val views: Int = 0,
     /** The poll this message carries, if it is one. */
     val poll: Poll? = null,
-    /** True only when the text was successfully authenticated and decrypted through Signal. */
+    /** True only when the message envelope was successfully authenticated and decrypted through Signal. */
     val e2ee: Boolean = false,
+    /** Per-file Signal-wrapped keys from an authenticated E2EE message envelope. */
+    val e2eeMedia: List<E2EEMediaReference> = emptyList(),
     /** A shared place, if this message is one. */
     val location: GeoPoint? = null,
     /** A shared contact, if this message is one. */

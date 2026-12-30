@@ -1,5 +1,10 @@
 package com.avenarius.app.net
 
+import com.avenarius.app.model.DecryptedE2EEMedia
+import com.avenarius.app.model.E2EEMediaKind
+import com.avenarius.app.model.MediaContent
+import com.avenarius.app.model.PreparedE2EEMedia
+
 /**
  * Platform-provided E2EE services. Desktop/demo implementations stay disabled;
  * Android supplies the libsignal + Keystore implementation.
@@ -35,6 +40,31 @@ interface E2EEController {
 
     /** Decrypts a Signal ciphertext envelope or throws. There is no plaintext fallback. */
     fun decryptText(chatId: Long, ciphertextJson: String): ByteArray
+
+    /** Encrypt a complete media object to a private temp file and wrap its random key to the peer. */
+    suspend fun prepareMediaForUpload(
+        chatId: Long,
+        content: MediaContent,
+        fileName: String,
+        mime: String,
+        kind: E2EEMediaKind,
+        durationSeconds: Int = 0,
+    ): PreparedE2EEMedia
+
+    /** Promote a pending local key to the uploaded MAX file ID, using Keystore-backed storage. */
+    fun rememberUploadedMediaKey(chatId: Long, fileId: Long, localKeyHandle: String)
+
+    /** Remove the local pending key and encrypted temp file after a failed upload. */
+    fun discardPreparedMedia(prepared: PreparedE2EEMedia)
+
+    /** Download ciphertext, authenticate/decrypt it, and return a private local file plus its metadata. */
+    suspend fun downloadAndDecryptMedia(
+        chatId: Long,
+        fileId: Long,
+        url: String,
+        wrappedContentKey: String,
+        onProgress: ((Float) -> Unit)? = null,
+    ): DecryptedE2EEMedia
 }
 
 /** Used by desktop and tests that do not install the Android Signal runtime. */
@@ -65,4 +95,29 @@ object DisabledE2EEController : E2EEController {
 
     override fun decryptText(chatId: Long, ciphertextJson: String): ByteArray =
         error("E2EE недоступно в этой сборке")
+
+    override suspend fun prepareMediaForUpload(
+        chatId: Long,
+        content: MediaContent,
+        fileName: String,
+        mime: String,
+        kind: E2EEMediaKind,
+        durationSeconds: Int,
+    ): PreparedE2EEMedia = error("Медиа-E2EE доступно только в Android-сборке")
+
+    override fun rememberUploadedMediaKey(chatId: Long, fileId: Long, localKeyHandle: String) =
+        error("Медиа-E2EE доступно только в Android-сборке")
+
+    override fun discardPreparedMedia(prepared: PreparedE2EEMedia) {
+        prepared.content.dispose()
+        error("Медиа-E2EE доступно только в Android-сборке")
+    }
+
+    override suspend fun downloadAndDecryptMedia(
+        chatId: Long,
+        fileId: Long,
+        url: String,
+        wrappedContentKey: String,
+        onProgress: ((Float) -> Unit)?,
+    ): DecryptedE2EEMedia = error("Медиа-E2EE доступно только в Android-сборке")
 }

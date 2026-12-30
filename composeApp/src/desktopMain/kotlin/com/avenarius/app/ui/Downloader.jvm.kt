@@ -12,3 +12,12 @@ actual suspend fun openDownloadedFile(
     reference: String,
     fileName: String,
 ): Boolean = false
+
+
+// The E2EE file pipeline is Android-only; desktop cannot decrypt Signal attachments.
+actual suspend fun saveMediaContentToDevice(
+    content: com.avenarius.app.model.MediaContent,
+    fileName: String,
+    mime: String,
+    onProgress: ((Float) -> Unit)?,
+): String? = null

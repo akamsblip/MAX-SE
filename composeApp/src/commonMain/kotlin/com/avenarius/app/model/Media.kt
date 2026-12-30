@@ -32,6 +32,9 @@ interface MediaContent {
      * a retry re-reads from the source rather than reusing a spent channel.
      */
     fun openChannel(): ByteReadChannel
+
+    /** Releases a temporary file or other resource owned by this content handle. */
+    fun dispose() = Unit
 }
 
 /**
@@ -98,3 +101,25 @@ sealed interface OutAttach {
         val stickerId: Long,
     ) : OutAttach
 }
+
+
+/** Original media type kept inside the authenticated encrypted payload. */
+enum class E2EEMediaKind { PHOTO, VIDEO, FILE, VOICE, VIDEO_NOTE }
+
+/**
+ * A file encrypted locally before it enters the MAX upload path.
+ * The random content key itself never crosses this model boundary; only its
+ * Signal-encrypted envelope and a handle to a Keystore-protected local copy do.
+ */
+class PreparedE2EEMedia(
+    val content: MediaContent,
+    val wrappedContentKey: String,
+    val localKeyHandle: String,
+)
+
+/** Authenticated media restored locally after downloading and decrypting a secure attachment. */
+class DecryptedE2EEMedia(
+    val content: MediaContent,
+    val fileName: String,
+    val mime: String,
+)

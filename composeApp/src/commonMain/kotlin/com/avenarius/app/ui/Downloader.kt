@@ -1,5 +1,7 @@
 package com.avenarius.app.ui
 
+import com.avenarius.app.model.MediaContent
+
 /**
  * Saves [url] into the device's Downloads area as [fileName].
  *
@@ -30,3 +32,15 @@ expect suspend fun openDownloadedFile(
     reference: String,
     fileName: String,
 ): Boolean
+
+
+/**
+ * Saves an already-decrypted private media handle into Downloads.
+ * The caller must dispose the temporary content after this returns.
+ */
+expect suspend fun saveMediaContentToDevice(
+    content: MediaContent,
+    fileName: String,
+    mime: String,
+    onProgress: ((Float) -> Unit)? = null,
+): String?
