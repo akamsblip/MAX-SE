@@ -3785,6 +3785,12 @@ class AppViewModel(
         msg: Message,
         newText: String,
     ) {
+        if (e2eeController.isSecureChat(msg.chatId) && !msg.e2ee) {
+            _state.update {
+                it.copy(notice = "Нельзя редактировать старое или неподтверждённое сообщение в E2EE-диалоге")
+            }
+            return
+        }
         val id = msg.id ?: return
         val trimmed = newText.trim()
         if (trimmed.isEmpty() || trimmed == msg.text) return
@@ -4395,6 +4401,12 @@ class AppViewModel(
         attach: OutAttach,
         replyToId: String? = null,
     ) {
+        if (e2eeController.isSecureChat(chatId)) {
+            _state.update {
+                it.copy(notice = "Стикеры и опросы пока отключены в E2EE-диалоге")
+            }
+            return
+        }
         launchBusyless {
             val sent = client.sendMessage(chatId, "", nextCid(), replyToId, listOf(attach)) ?: return@launchBusyless
             _state.update { s ->
