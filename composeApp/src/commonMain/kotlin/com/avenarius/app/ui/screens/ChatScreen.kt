@@ -748,7 +748,7 @@ internal fun ChatScreen(
                                     }
                                 }
                             }
-                            if (isDialog && !isSaved && !isService && otherUserId != null && otherUserId >= 0) {
+                            if (isDialog && !isSaved && !isService && !e2eeActive && otherUserId != null && otherUserId >= 0) {
                                 IconButton(onClick = { onStartCall(otherUserId, false) }) {
                                     Icon(AppIcons.Call, contentDescription = "Аудиозвонок")
                                 }
