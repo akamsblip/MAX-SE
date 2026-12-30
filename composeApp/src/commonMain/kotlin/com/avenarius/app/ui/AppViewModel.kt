@@ -664,6 +664,105 @@ class AppViewModel(
     /** Opens the "About" screen. */
     fun openAbout() = _state.update { it.copy(screen = Screen.ABOUT) }
 
+    private fun sanitizeE2EEChatPreview(chat: Chat): Chat =
+        if (e2eeController.isSecureChat(chat.id)) {
+            chat.copy(lastMessageText = "🔒 Зашифрованное сообщение")
+        } else {
+            chat
+        }
+
+    /** Opens manual Signal bundle exchange for the current 1:1 dialog. */
+    fun openE2EESetup() {
+        val state = _state.value
+        val chat = state.currentChat
+        val myId = state.account?.userId ?: return
+        if (chat == null || !chat.isDialog || chat.isSavedMessages || chat.isServiceChat) {
+            _state.update { it.copy(notice = "Сквозное шифрование пока доступно только для личных диалогов") }
+            return
+        }
+        _state.update {
+            it.copy(
+                screen = Screen.E2EE,
+                e2eeChatId = chat.id,
+                e2eeLocalFingerprint = runCatching { e2eeController.localIdentityFingerprint() }.getOrNull(),
+                e2eeLocalBundle = null,
+                e2eePeerFingerprint = runCatching { e2eeController.peerIdentityFingerprint(chat.id) }.getOrNull(),
+                e2eeSecure = e2eeController.isSecureChat(chat.id),
+                notice = null,
+                error = null,
+            )
+        }
+        if (myId <= 0L) _state.update { it.copy(error = "Не удалось определить ID аккаунта MAX") }
+    }
+
+    /** Creates one peer-specific public PQXDH bundle; private keys never leave this device. */
+    fun exportE2EEBundle(peerIdText: String) {
+        val peerId = peerIdText.trim().toLongOrNull()?.takeIf { it > 0L }
+        val state = _state.value
+        val chat = state.currentChat
+        val myId = state.account?.userId
+        if (peerId == null || chat == null || myId == null || (myId xor peerId) != chat.id) {
+            _state.update { it.copy(error = "Проверьте ID собеседника: он должен соответствовать открытому диалогу") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null, e2eeLocalBundle = null) }
+            try {
+                val bundle = withContext(Dispatchers.IO) { e2eeController.exportLocalBundleForPeer(peerId) }
+                _state.update {
+                    it.copy(e2eeLocalBundle = bundle, e2eeLocalFingerprint = e2eeController.localIdentityFingerprint())
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _state.update { it.copy(error = e.message ?: "Не удалось создать ключевой пакет") }
+            } finally {
+                _state.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    /** Pins the peer identity only after the full fingerprint has been checked out of band. */
+    fun pairE2EE(
+        peerIdText: String,
+        peerBundleJson: String,
+        confirmedFingerprint: String,
+    ) {
+        val peerId = peerIdText.trim().toLongOrNull()?.takeIf { it > 0L }
+        val state = _state.value
+        val chat = state.currentChat
+        val myId = state.account?.userId
+        if (peerId == null || chat == null || myId == null || (myId xor peerId) != chat.id) {
+            _state.update { it.copy(error = "ID собеседника не соответствует открытому диалогу") }
+            return
+        }
+        if (peerBundleJson.isBlank() || confirmedFingerprint.isBlank()) {
+            _state.update { it.copy(error = "Вставьте пакет собеседника и полный проверенный отпечаток") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null, notice = null) }
+            try {
+                withContext(Dispatchers.IO) {
+                    e2eeController.pairChat(chat.id, myId, peerId, peerBundleJson, confirmedFingerprint)
+                }
+                _state.update {
+                    it.copy(
+                        e2eeSecure = true,
+                        e2eePeerFingerprint = e2eeController.peerIdentityFingerprint(chat.id),
+                        notice = "Signal-сессия создана. У собеседника также должен быть импортирован ваш пакет."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _state.update { it.copy(error = e.message ?: "Не удалось установить Signal-сессию") }
+            } finally {
+                _state.update { it.copy(busy = false) }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ login password (2FA)
 
     private var twoFaTrackId: String? = null
