@@ -109,7 +109,7 @@ class AndroidStorage(
         val ciphertext = envelope.copyOfRange(nonceStart + NONCE_BYTES, envelope.size)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, blobKey(), GCMParameterSpec(TAG_BITS, nonce))
-        cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
+        cipher.updateAAD(blobAad(name))
         return cipher.doFinal(ciphertext)
     }
 
