@@ -2961,9 +2961,21 @@ class AppViewModel(
         result: SyncResult,
         extra: (AppState) -> AppState = { it },
     ) {
+        // Drafts are scoped by MAX account. Never carry the previous account's
+        // in-memory draft map across a login/account switch.
+        val previousUserId = prefs.userId
+        val accountChanged = previousUserId != null && previousUserId != result.account.userId
+        if (accountChanged) {
+            draftFlushJob?.cancel()
+            drafts.clear()
+        }
+
         // The server rolls the login token on each sync: persist it so it doesn't expire between launches.
         result.refreshedToken?.let { if (it != prefs.token) prefs.token = it }
         prefs.userId = result.account.userId
+        if (previousUserId != result.account.userId) {
+            drafts.putAll(cache.drafts())
+        }
         _state.update {
             extra(
                 it.copy(
