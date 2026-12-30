@@ -2,21 +2,21 @@ package com.avenarius.app.e2ee
 
 import android.content.Context
 import android.util.Base64
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import com.avenarius.app.AndroidStorage
-import com.avenarius.app.net.E2EEController
 import com.avenarius.app.model.DecryptedE2EEMedia
 import com.avenarius.app.model.E2EEMediaKind
 import com.avenarius.app.model.E2EEMediaReference
 import com.avenarius.app.model.MediaContent
 import com.avenarius.app.model.PreparedE2EEMedia
-import org.signal.libsignal.protocol.SignalProtocolAddress
-import java.util.UUID
+import com.avenarius.app.net.E2EEController
 import java.util.concurrent.ConcurrentHashMap
+import java.util.UUID
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import org.signal.libsignal.protocol.SignalProtocolAddress
 
 /**
  * Android implementation of [E2EEController].

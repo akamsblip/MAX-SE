@@ -12,15 +12,15 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import android.widget.Toast
-import com.avenarius.app.Session
 import com.avenarius.app.model.MediaContent
+import com.avenarius.app.Session
 import io.ktor.utils.io.jvm.javaio.toInputStream
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Fetches [url] and writes it into the public Downloads folder, then toasts the
