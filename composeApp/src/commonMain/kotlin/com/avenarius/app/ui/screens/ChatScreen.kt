@@ -325,6 +325,9 @@ internal fun ChatScreen(
     wallpaper: Int = 0,
     /** The chat was opened by an info page's «Найти»: back goes to that page even while the search shows. */
     searchLeavesChat: Boolean = false,
+    /** Opens the E2EE pairing/verification page for this direct dialog. */
+    onOpenE2EE: () -> Unit = {},
+    e2eeActive: Boolean = false,
 ) {
     // The whole field value (selection and IME composition included), not just its text: rebuilding
     // it from the text on every change would break the keyboard's composing state.
@@ -728,7 +731,7 @@ internal fun ChatScreen(
                                         }
                                     val status =
                                         connecting?.lowercase()
-                                            ?: typingText
+                                            ?: if (e2eeActive) "🔒 Сквозное шифрование (текст)" else typingText
                                             ?: when {
                                                 isSaved -> "заметки для себя"
                                                 partnerOnline -> "в сети"
@@ -766,6 +769,15 @@ internal fun ChatScreen(
                                             searchOpen = true
                                         },
                                     )
+                                    if (isDialog && !isSaved && !isService) {
+                                        DropdownMenuItem(
+                                            text = { Text(if (e2eeActive) "Настроить сквозное шифрование" else "Сквозное шифрование…") },
+                                            onClick = {
+                                                menuOpen = false
+                                                onOpenE2EE()
+                                            },
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text(if (chat?.muted == true) "Включить уведомления" else "Отключить уведомления") },
                                         leadingIcon = {

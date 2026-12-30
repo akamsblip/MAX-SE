@@ -43,6 +43,7 @@ import com.avenarius.app.ui.screens.CallScreen
 import com.avenarius.app.ui.screens.ChatScreen
 import com.avenarius.app.ui.screens.CodeScreen
 import com.avenarius.app.ui.screens.EditProfileScreen
+import com.avenarius.app.ui.screens.E2EESetupScreen
 import com.avenarius.app.ui.screens.GroupScreen
 import com.avenarius.app.ui.screens.IncomingCallOverlay
 import com.avenarius.app.ui.screens.LoginScreen
@@ -316,8 +317,25 @@ fun App(viewModel: AppViewModel) {
                                         onSendPoll = viewModel::sendPoll,
                                         wallpaper = state.wallpaper,
                                         searchLeavesChat = state.searchOpenedChat,
+                                        onOpenE2EE = viewModel::openE2EESetup,
+                                        e2eeActive = state.e2eeSecure && state.e2eeChatId == state.currentChat?.id,
                                     )
                                 }
+                            Screen.E2EE ->
+                                E2EESetupScreen(
+                                    chatTitle = state.currentChat?.title ?: "Диалог",
+                                    chatId = state.e2eeChatId ?: -1L,
+                                    localUserId = state.account?.userId ?: -1L,
+                                    secure = state.e2eeSecure,
+                                    localFingerprint = state.e2eeLocalFingerprint,
+                                    localBundle = state.e2eeLocalBundle,
+                                    peerFingerprint = state.e2eePeerFingerprint,
+                                    busy = state.busy,
+                                    error = state.error,
+                                    onBack = viewModel::onBack,
+                                    onExportBundle = viewModel::exportE2EEBundle,
+                                    onPair = viewModel::pairE2EE,
+                                )
                             Screen.GROUP -> GroupScreen(state, viewModel)
                             Screen.SHARE_PICK ->
                                 SharePickScreen(

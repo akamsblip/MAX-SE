@@ -107,6 +107,7 @@ enum class Screen {
 
     /** Settings → "Пароль для входа": set up / change / remove the login password (2FA). */
     TWOFA,
+    E2EE,
 }
 
 /** Steps of the login-password (2FA) settings flow, as in the official client. */
