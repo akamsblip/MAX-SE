@@ -2328,7 +2328,11 @@ class AppViewModel(
                 val result = client.sync(syncToken)
                 result.refreshedToken?.let { if (it != prefs.token) prefs.token = it }
                 _state.update {
-                    it.copy(chats = withLocalPins(result.chats).map(::sanitizeE2EEChatPreview), contacts = result.contacts, contactsList = result.contactsList)
+                    it.copy(
+                        chats = withLocalPins(result.chats).map(::sanitizeE2EEChatPreview),
+                        contacts = result.contacts,
+                        contactsList = result.contactsList,
+                    )
                 }
             }
         }
@@ -2569,7 +2573,9 @@ class AppViewModel(
             _state.update {
                 it.copy(
                     messageHits = emptyList(),
-                    notice = "Общий поиск MAX отключён: запрос может раскрыть текст из защищённых диалогов. Поиск в E2EE доступен только по локально загруженной истории.",
+                    notice =
+                        "Общий поиск MAX отключён: запрос может раскрыть текст из защищённых диалогов. " +
+                            "Поиск в E2EE доступен только по локально загруженной истории.",
                 )
             }
             return
