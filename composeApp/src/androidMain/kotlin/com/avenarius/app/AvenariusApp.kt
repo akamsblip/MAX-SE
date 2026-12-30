@@ -25,6 +25,8 @@ object Session {
         private set
     lateinit var prefs: Prefs
         private set
+    lateinit var storage: AndroidStorage
+        private set
 
     /**
      * The call orchestrator, app-scoped for the same reason as [client]: an inbound
@@ -49,8 +51,9 @@ object Session {
     fun init(context: Context) {
         if (::client.isInitialized) return
         appContext = context.applicationContext
-        prefs = Prefs(AndroidStorage(context.applicationContext))
-        e2eeController = AndroidE2EEController(context.applicationContext)
+        storage = AndroidStorage(context.applicationContext)
+        prefs = Prefs(storage)
+        e2eeController = AndroidE2EEController(context.applicationContext, storage)
         client = MaxClient(e2eeController)
         callSession =
             CallSession(

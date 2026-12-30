@@ -1,6 +1,7 @@
 package com.avenarius.app.e2ee
 
 import android.content.Context
+import com.avenarius.app.AndroidStorage
 import com.avenarius.app.net.E2EEController
 import org.signal.libsignal.protocol.SignalProtocolAddress
 import java.util.concurrent.ConcurrentHashMap
@@ -12,14 +13,20 @@ import java.util.concurrent.ConcurrentHashMap
  * libsignal identity-key fingerprint must be checked through a separate trusted
  * channel before a session is established. No key material is sent to MAX here.
  */
-class AndroidE2EEController(context: Context) : E2EEController {
+class AndroidE2EEController(
+    context: Context,
+    private val appStorage: AndroidStorage,
+) : E2EEController {
     private val store = AndroidSignalProtocolStore(context.applicationContext)
     private val engine = SignalProtocolEngine(store)
     private val chatLocks = ConcurrentHashMap<Long, Any>()
 
     private fun chatLock(chatId: Long): Any = chatLocks.computeIfAbsent(chatId) { Any() }
 
-    override fun setLocalUserId(userId: Long) = store.setLocalUserId(userId)
+    override fun setLocalUserId(userId: Long) {
+        store.setLocalUserId(userId)
+        appStorage.setLocalUserId(userId)
+    }
 
     override fun isSecureChat(chatId: Long): Boolean = store.isSecureChat(chatId)
 
@@ -45,10 +52,10 @@ class AndroidE2EEController(context: Context) : E2EEController {
             require(!store.isSecureChat(chatId)) {
                 "Этот диалог уже сопряжён. Повторное сопряжение и ротация ключей пока не поддерживаются."
             }
+            setLocalUserId(localUserId)
             val bundle = SignalPreKeyBundlePayload.fromJson(peerBundleJson)
             val address = SignalProtocolAddress(peerUserId.toString(), bundle.deviceId)
             engine.establishSession(address, bundle, confirmedFingerprint)
-            store.setLocalUserId(localUserId)
             store.bindSecureChat(chatId, localUserId, peerUserId, bundle.deviceId)
         }
     }

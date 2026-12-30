@@ -30,7 +30,8 @@ class AndroidStorage(
     private val prefs = appContext.getSharedPreferences("avenarius", Context.MODE_PRIVATE)
 
     // Cache dir, not files dir: all blobs are re-fetchable and may be reclaimed by Android.
-    private val blobDir = File(appContext.cacheDir, "blobs")
+    private val blobRootDir = File(appContext.cacheDir, "blobs")
+    @Volatile private var activeUserId: Long? = null
     private val blobKeyAlias = "maxse.message.cache.v1"
 
     companion object {
@@ -59,17 +60,31 @@ class AndroidStorage(
         return generator.generateKey()
     }
 
+    /** Separates chat-history caches when the signed-in MAX account changes. */
+    fun setLocalUserId(userId: Long) {
+        require(userId > 0L) { "Local MAX user ID must be positive" }
+        activeUserId = userId
+    }
+
+    private fun currentBlobDir(): File =
+        File(blobRootDir, activeUserId?.toString() ?: "unassigned")
+
+    private fun blobAad(name: String): ByteArray {
+        val account = activeUserId?.toString() ?: "unassigned"
+        return (account + ":" + name).toByteArray(Charsets.UTF_8)
+    }
+
     private fun blobFile(name: String): File {
         require(name.isNotBlank() && '/' !in name && name.none { it.code == 92 } && name != "." && name != "..") {
             "Invalid blob name"
         }
-        return File(blobDir, name)
+        return File(currentBlobDir(), name)
     }
 
     private fun encryptBlob(name: String, plaintext: ByteArray): ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, blobKey())
-        cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
+        cipher.updateAAD(blobAad(name))
         val ciphertext = cipher.doFinal(plaintext)
         return ByteBuffer.allocate(BLOB_MAGIC.size + cipher.iv.size + ciphertext.size)
             .put(BLOB_MAGIC)
@@ -122,9 +137,10 @@ class AndroidStorage(
         value: String,
     ) {
         val file = blobFile(name)
-        check(blobDir.exists() || blobDir.mkdirs()) { "Could not create message cache directory" }
+        val directory = file.parentFile ?: error("Invalid message cache directory")
+        check(directory.exists() || directory.mkdirs()) { "Could not create message cache directory" }
         val envelope = encryptBlob(name, value.encodeToByteArray())
-        val temporary = File(blobDir, name + ".tmp")
+        val temporary = File(directory, name + ".tmp")
         temporary.writeBytes(envelope)
         if (!temporary.renameTo(file)) {
             temporary.delete()
@@ -132,9 +148,9 @@ class AndroidStorage(
         }
     }
 
-    override fun deleteBlob(name: String) = deleteBlobFile(blobDir, name)
+    override fun deleteBlob(name: String) = deleteBlobFile(currentBlobDir(), name)
 
-    override fun deleteAllBlobs() = deleteAllBlobFiles(blobDir)
+    override fun deleteAllBlobs() = deleteAllBlobFiles(currentBlobDir())
 
-    override fun blobsSizeBytes(): Long = blobFilesSize(blobDir)
+    override fun blobsSizeBytes(): Long = blobFilesSize(currentBlobDir())
 }
