@@ -3277,6 +3277,7 @@ class AppViewModel(
                             uploaded.fileId,
                             prepared!!.localKeyHandle,
                         )
+                        keyPromoted = true
                         uploaded.copy(wrappedContentKey = prepared!!.wrappedContentKey)
                     } else {
                         when (media.kind) {
@@ -3382,6 +3383,7 @@ class AppViewModel(
                     }
                 }
                 var prepared: PreparedE2EEMedia? = null
+                var keyPromoted = false
                 try {
                     if (e2eeController.isSecureChat(send.chatId)) {
                         prepared =
@@ -3418,7 +3420,7 @@ class AppViewModel(
                     throw e
                 } finally {
                     prepared?.let { item ->
-                        if (send.soloAttach == null) {
+                        if (!keyPromoted) {
                             e2eeController.discardPreparedMedia(item)
                         } else {
                             item.content.dispose()
