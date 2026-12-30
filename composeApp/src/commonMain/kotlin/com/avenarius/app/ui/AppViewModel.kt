@@ -754,9 +754,13 @@ class AppViewModel(
                 withContext(Dispatchers.IO) {
                     e2eeController.pairChat(chat.id, myId, peerId, peerBundleJson, confirmedFingerprint)
                 }
+                drafts.remove(chat.id)
+                persistDrafts()
                 _state.update {
                     it.copy(
                         e2eeSecure = true,
+                        chats = it.chats.map(::sanitizeE2EEChatPreview),
+                        currentChat = it.currentChat?.let(::sanitizeE2EEChatPreview),
                         e2eePeerFingerprint = e2eeController.peerIdentityFingerprint(chat.id),
                         notice = "Signal-сессия создана. У собеседника также должен быть импортирован ваш пакет."
                     )
@@ -1404,7 +1408,7 @@ class AppViewModel(
         return CachedSession(
             userId = account.userId,
             account = account,
-            chats = s.chats,
+            chats = s.chats.map(::sanitizeE2EEChatPreview),
             contacts = s.contacts,
             contactsList = s.contactsList,
             peers = s.groupMembers,
@@ -1420,6 +1424,11 @@ class AppViewModel(
     private fun restoreCachedSession() {
         // Drafts and download records are stored separately from the chat-list
         // snapshot, so they are restored even when there is no snapshot to paint.
+        val protectedDrafts = drafts.keys.filter(e2eeController::isSecureChat)
+        if (protectedDrafts.isNotEmpty()) {
+            protectedDrafts.forEach(drafts::remove)
+            cache.saveDrafts(drafts)
+        }
         if (drafts.isNotEmpty()) _state.update { it.copy(drafts = drafts.toMap()) }
         cache.downloadedFiles().takeIf { it.isNotEmpty() }?.let { refs ->
             _state.update { it.copy(downloadedFiles = refs) }
@@ -1429,7 +1438,7 @@ class AppViewModel(
             it.copy(
                 screen = Screen.CHATS,
                 account = cached.account ?: it.account,
-                chats = cached.chats,
+                chats = cached.chats.map(::sanitizeE2EEChatPreview),
                 contacts = cached.contacts,
                 contactsList = cached.contactsList,
                 groupMembers = cached.peers,
@@ -1446,7 +1455,15 @@ class AppViewModel(
      */
     fun setDraft(text: String) {
         val chatId = _state.value.currentChat?.id ?: return
-        if (text.isBlank()) drafts.remove(chatId) else drafts[chatId] = text
+        if (e2eeController.isSecureChat(chatId)) {
+            // Drafts are persisted in ordinary SharedPreferences; never write
+            // plaintext from an E2EE conversation there.
+            drafts.remove(chatId)
+        } else if (text.isBlank()) {
+            drafts.remove(chatId)
+        } else {
+            drafts[chatId] = text
+        }
         notifyTyping(chatId, text)
         draftFlushJob?.cancel()
         draftFlushJob =
