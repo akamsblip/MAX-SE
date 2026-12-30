@@ -76,6 +76,44 @@ class AppCacheTest {
     }
 
     @Test
+    fun draftsAndDownloadsAreIsolatedBetweenAccounts() {
+        val storage = InMemoryStorage()
+        var activeUserId: Long? = 100L
+        val cache = AppCache(storage) { activeUserId }
+
+        cache.saveDrafts(mapOf(5L to "draft for account 100"))
+        cache.saveDownloadedFiles(mapOf(42L to "/private/account-100/file"))
+
+        activeUserId = 200L
+        assertTrue(cache.drafts().isEmpty())
+        assertTrue(cache.downloadedFiles().isEmpty())
+
+        cache.saveDrafts(mapOf(5L to "draft for account 200"))
+        cache.saveDownloadedFiles(mapOf(42L to "/private/account-200/file"))
+
+        activeUserId = 100L
+        assertEquals("draft for account 100", cache.drafts()[5L])
+        assertEquals("/private/account-100/file", cache.downloadedFiles()[42L])
+
+        activeUserId = 200L
+        assertEquals("draft for account 200", cache.drafts()[5L])
+        assertEquals("/private/account-200/file", cache.downloadedFiles()[42L])
+    }
+
+    @Test
+    fun accountScopedDraftsFailClosedWithoutAnAccountId() {
+        val storage = InMemoryStorage()
+        var activeUserId: Long? = null
+        val cache = AppCache(storage) { activeUserId }
+
+        cache.saveDrafts(mapOf(5L to "must not be persisted without an account"))
+        assertTrue(cache.drafts().isEmpty())
+
+        activeUserId = 100L
+        assertTrue(cache.drafts().isEmpty())
+    }
+
+    @Test
     fun clearCacheKeepsDrafts() {
         val cache = AppCache(InMemoryStorage())
         cache.saveSession(session())
