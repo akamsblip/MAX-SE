@@ -2815,8 +2815,10 @@ class MaxClient(
                                             // Milliseconds, matching what the server sends us.
                                             if (a.durationSeconds > 0) put("duration", a.durationSeconds * 1000L)
                                         }
+                                    }
                                 }
                             }
+                        }
                         }
                         // A reply carries a link: {type:"REPLY", messageId} (per maxplus).
                         // messageId MUST be a NUMBER — sending it as a string makes the
