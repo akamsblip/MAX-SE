@@ -8,6 +8,7 @@ import com.avenarius.app.model.Chat
 import com.avenarius.app.model.ChatFolder
 import com.avenarius.app.model.ContactCard
 import com.avenarius.app.model.FileAttach
+import com.avenarius.app.model.E2EEMediaReference
 import com.avenarius.app.model.GeoPoint
 import com.avenarius.app.model.IncomingCall
 import com.avenarius.app.model.LinkPreview
@@ -2702,8 +2703,15 @@ class MaxClient(
         spans: List<TextSpan>,
     ): Message? {
         val secureChat = e2eeController.isSecureChat(chatId)
-        require(!secureChat || attaches.isEmpty()) {
-            "В защищённом чате пока доступны только текстовые сообщения. Медиа и вложения заблокированы до их E2EE-интеграции."
+        val secureFiles = attaches.filterIsInstance<OutAttach.File>()
+        require(
+            !secureChat ||
+                (
+                    secureFiles.size == attaches.size &&
+                        secureFiles.all { it.fileId > 0L && !it.wrappedContentKey.isNullOrBlank() }
+                )
+        ) {
+            "В защищённом чате разрешены только вложения, зашифрованные до загрузки и снабжённые Signal-ключом."
         }
         val wireText =
             if (secureChat) {
@@ -2716,6 +2724,14 @@ class MaxClient(
                         put("text", text)
                         put("elements", spans.toElements())
                         replyToId?.let { put("replyToId", it) }
+                        putJsonArray("media") {
+                            secureFiles.forEach { file ->
+                                addJsonObject {
+                                    put("fileId", file.fileId)
+                                    put("wrappedContentKey", file.wrappedContentKey!!)
+                                }
+                            }
+                        }
                     }
                 E2EE_TEXT_PREFIX + e2eeController.encryptText(chatId, encryptedContent.toString().encodeToByteArray())
             } else {
@@ -2732,7 +2748,17 @@ class MaxClient(
                         // Secure content, formatting, and reply metadata stay in one encrypted envelope.
                         put("elements", if (secureChat) buildJsonArrayEmpty() else spans.toElements())
                         putJsonArray("attaches") {
-                            if (!secureChat) attaches.forEach { a ->
+                            if (secureChat) {
+                                // Only the opaque server file identifier is visible.
+                                // Filename, MIME, kind, duration and the key live inside ciphertext.
+                                secureFiles.forEach { file ->
+                                    addJsonObject {
+                                        put("_type", "FILE")
+                                        put("fileId", file.fileId)
+                                    }
+                                }
+                            } else {
+                                attaches.forEach { a ->
                                 when (a) {
                                     is OutAttach.Photo ->
                                         addJsonObject {
@@ -3463,6 +3489,7 @@ class MaxClient(
         val originalText = originalContent["text"]?.jsonPrimitive?.contentOrNullSafe() ?: ""
         val hasE2EEEnvelope = originalText.startsWith(E2EE_TEXT_PREFIX)
         var decryptedE2EE = false
+        var decryptedE2EEMedia = emptyList<E2EEMediaReference>()
 
         fun unreadableSecureContent(reason: String) =
             buildJsonObject {
@@ -3510,11 +3537,49 @@ class MaxClient(
                         val textValue = envelope["text"]?.jsonPrimitive?.contentOrNullSafe()
                             ?: error("Encrypted message has no text field")
                         val elements = envelope["elements"] as? JsonArray ?: buildJsonArrayEmpty()
+                        val mediaReferences =
+                            (envelope["media"] as? JsonArray)
+                                .orEmptyList()
+                                .map { entry ->
+                                    val value = entry as? JsonObject ?: error("Invalid encrypted media reference")
+                                    E2EEMediaReference(
+                                        fileId = value["fileId"]?.jsonPrimitive?.longOrNullSafe()
+                                            ?: error("Encrypted media reference has no file ID"),
+                                        wrappedContentKey = value["wrappedContentKey"]?.jsonPrimitive?.contentOrNullSafe()
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?: error("Encrypted media reference has no wrapped key"),
+                                    )
+                                }
+                        val outerAttachments = obj["attaches"]?.jsonArray.orEmptyList()
+                        val outerFileIds =
+                            outerAttachments.map { entry ->
+                                val value = entry as? JsonObject ?: error("Invalid outer attachment descriptor")
+                                require(value["_type"]?.jsonPrimitive?.contentOrNullSafe() == "FILE") {
+                                    "Unsupported attachment type in an E2EE message"
+                                }
+                                value["fileId"]?.jsonPrimitive?.longOrNullSafe()
+                                    ?: error("E2EE outer attachment has no file ID")
+                            }
+                        require(mediaReferences.map { it.fileId }.distinct().size == mediaReferences.size) {
+                            "Duplicate encrypted media references"
+                        }
+                        require(outerFileIds.size == mediaReferences.size && outerFileIds.toSet() == mediaReferences.map { it.fileId }.toSet()) {
+                            "Encrypted media keys do not match the server attachment list"
+                        }
+                        decryptedE2EEMedia = mediaReferences
                         decryptedE2EE = true
                         buildJsonObject {
                             put("text", textValue)
                             put("elements", elements)
-                            put("attaches", buildJsonArrayEmpty())
+                            putJsonArray("attaches") {
+                                mediaReferences.forEach { media ->
+                                    addJsonObject {
+                                        put("_type", "FILE")
+                                        put("fileId", media.fileId)
+                                        put("name", "Зашифрованное вложение")
+                                    }
+                                }
+                            }
                             envelope["replyToId"]?.jsonPrimitive?.contentOrNullSafe()
                                 ?.toLongOrNull()
                                 ?.let { replyId ->
@@ -3867,6 +3932,7 @@ class MaxClient(
             views = (obj["stats"] as? JsonObject)?.get("views")?.jsonPrimitive?.intOrNullSafe() ?: 0,
             poll = poll,
             e2ee = decryptedE2EE,
+            e2eeMedia = decryptedE2EEMedia,
             location = location,
             contact = contact,
         )
