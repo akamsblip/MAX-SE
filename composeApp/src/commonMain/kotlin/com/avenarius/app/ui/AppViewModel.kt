@@ -3915,6 +3915,12 @@ class AppViewModel(
             }
             return
         }
+        if (e2eeController.isSecureChat(msg.chatId) && msg.e2eeMedia.isNotEmpty()) {
+            _state.update {
+                it.copy(notice = "Сообщения с E2EE-вложениями пока нельзя редактировать")
+            }
+            return
+        }
         val id = msg.id ?: return
         val trimmed = newText.trim()
         if (trimmed.isEmpty() || trimmed == msg.text) return
