@@ -1161,7 +1161,7 @@ class AppViewModel(
                     s.copy(
                         messages = messages,
                         pendingSends = prunedPending,
-                        chats = updated.sortedByDescending { it.lastEventTime },
+                        chats = updated.map(::sanitizeE2EEChatPreview).sortedByDescending { it.lastEventTime },
                     )
                 }
                 // We're looking at this chat -> immediately mark the new message read.
@@ -2991,7 +2991,7 @@ class AppViewModel(
             if (sent != null) {
                 ratePrompt.recordMessageSent()
                 _state.update { s ->
-                    val chats = s.chats.withLastMessage(sent)
+                    val chats = s.chats.withLastMessage(sent).map(::sanitizeE2EEChatPreview).map(::sanitizeE2EEChatPreview)
                     if (s.messages.any { it.id == sent.id }) {
                         s.copy(chats = chats)
                     } else {
@@ -3426,7 +3426,7 @@ class AppViewModel(
                         s.messages
                     },
                 notice = if (failedCount > 0) "Не отправлено вложений: $failedCount" else s.notice,
-                chats = sent.fold(s.chats) { chats, m -> chats.withLastMessage(m) },
+                chats = sent.fold(s.chats) { chats, m -> chats.withLastMessage(m).map(::sanitizeE2EEChatPreview) },
             )
         }
     }
@@ -3793,7 +3793,10 @@ class AppViewModel(
         val spans = remapSpans(msg.text, trimmed, msg.spans).takeIf { msg.spans.all { it.editable } }
         val edited = msg.copy(text = trimmed, spans = spans ?: msg.spans, edited = true)
         _state.update { s ->
-            s.copy(messages = s.messages.map { if (it.id == id) edited else it }, chats = s.chats.withLastMessage(edited))
+            s.copy(
+                messages = s.messages.map { if (it.id == id) edited else it },
+                chats = s.chats.withLastMessage(edited).map(::sanitizeE2EEChatPreview),
+            )
         }
         launchBusyless { client.editMessage(msg.chatId, id, trimmed, spans) }
     }
@@ -3822,7 +3825,12 @@ class AppViewModel(
         val row = s0.chats.firstOrNull { it.id == chatId }
         _state.update { s ->
             val left = s.messages.filterNot { it.id in ids }
-            val chats = if (s.currentChat?.id == chatId) msgs.fold(s.chats) { c, m -> c.withoutMessage(m, left) } else s.chats
+            val chats =
+                if (s.currentChat?.id == chatId) {
+                    msgs.fold(s.chats) { c, m -> c.withoutMessage(m, left) }.map(::sanitizeE2EEChatPreview)
+                } else {
+                    s.chats
+                }
             s.copy(messages = left, chats = chats)
         }
         launchReverting("Не удалось удалить сообщения", { client.deleteMessages(chatId, ids.toList(), forAll) }) { s ->
