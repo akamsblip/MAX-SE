@@ -2991,7 +2991,7 @@ class AppViewModel(
             if (sent != null) {
                 ratePrompt.recordMessageSent()
                 _state.update { s ->
-                    val chats = s.chats.withLastMessage(sent).map(::sanitizeE2EEChatPreview).map(::sanitizeE2EEChatPreview)
+                    val chats = s.chats.withLastMessage(sent).map(::sanitizeE2EEChatPreview)
                     if (s.messages.any { it.id == sent.id }) {
                         s.copy(chats = chats)
                     } else {
@@ -3517,7 +3517,7 @@ class AppViewModel(
                     val sent = client.forwardMessage(chat.id, m.id ?: continue, m.chatId, nextCid())
                     if (sent != null) {
                         _state.update { s ->
-                            val chats = s.chats.withLastMessage(sent)
+                            val chats = s.chats.withLastMessage(sent).map(::sanitizeE2EEChatPreview)
                             if (s.messages.any { it.id == sent.id }) {
                                 s.copy(
                                     chats = chats,
@@ -4398,7 +4398,7 @@ class AppViewModel(
         launchBusyless {
             val sent = client.sendMessage(chatId, "", nextCid(), replyToId, listOf(attach)) ?: return@launchBusyless
             _state.update { s ->
-                val chats = s.chats.withLastMessage(sent)
+                val chats = s.chats.withLastMessage(sent).map(::sanitizeE2EEChatPreview)
                 if (s.messages.any { it.id == sent.id } ||
                     s.currentChat?.id != chatId
                 ) {
