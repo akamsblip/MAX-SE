@@ -3563,6 +3563,10 @@ class MaxClient(
                         ) {
                             "Encrypted media keys do not match the server attachment list"
                         }
+                        // Consume and persist wrapped keys now, in the same order they
+                        // were encrypted. Delaying this until a tap could let Signal's
+                        // bounded skipped-message-key cache evict old media-key messages.
+                        e2eeController.cacheMediaContentKeys(chatId, mediaReferences)
                         decryptedE2EEMedia = mediaReferences
                         decryptedE2EE = true
                         buildJsonObject {

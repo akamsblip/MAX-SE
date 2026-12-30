@@ -5,6 +5,7 @@ import com.avenarius.app.AndroidStorage
 import com.avenarius.app.net.E2EEController
 import com.avenarius.app.model.DecryptedE2EEMedia
 import com.avenarius.app.model.E2EEMediaKind
+import com.avenarius.app.model.E2EEMediaReference
 import com.avenarius.app.model.MediaContent
 import com.avenarius.app.model.PreparedE2EEMedia
 import org.signal.libsignal.protocol.SignalProtocolAddress
@@ -145,6 +146,33 @@ class AndroidE2EEController(
     override fun discardPreparedMedia(prepared: PreparedE2EEMedia) {
         prepared.content.dispose()
         store.discardPendingMediaKey(prepared.localKeyHandle)
+    }
+
+    override fun cacheMediaContentKeys(
+        chatId: Long,
+        references: List<E2EEMediaReference>,
+    ) {
+        synchronized(chatLock(chatId)) {
+            val address = store.securePeerAddress(chatId)
+                ?: error("Нет проверенной Signal-сессии для этого диалога")
+            references.forEach { reference ->
+                val cached = store.loadMediaContentKey(chatId, reference.fileId)
+                if (cached != null) {
+                    cached.fill(0)
+                } else {
+                    val key =
+                        engine.decryptMediaContentKey(
+                            address,
+                            SignalCiphertextPayload.fromJson(reference.wrappedContentKey),
+                        )
+                    try {
+                        store.storeMediaContentKey(chatId, reference.fileId, key)
+                    } finally {
+                        key.fill(0)
+                    }
+                }
+            }
+        }
     }
 
     override suspend fun downloadAndDecryptMedia(

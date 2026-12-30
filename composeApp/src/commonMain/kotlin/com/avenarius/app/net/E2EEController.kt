@@ -2,6 +2,7 @@ package com.avenarius.app.net
 
 import com.avenarius.app.model.DecryptedE2EEMedia
 import com.avenarius.app.model.E2EEMediaKind
+import com.avenarius.app.model.E2EEMediaReference
 import com.avenarius.app.model.MediaContent
 import com.avenarius.app.model.PreparedE2EEMedia
 
@@ -56,6 +57,12 @@ interface E2EEController {
 
     /** Remove the local pending key and encrypted temp file after a failed upload. */
     fun discardPreparedMedia(prepared: PreparedE2EEMedia)
+
+    /**
+     * Unwrap every media content key immediately after the parent Signal message is
+     * decrypted, before later ratchet messages can evict skipped message keys.
+     */
+    fun cacheMediaContentKeys(chatId: Long, references: List<E2EEMediaReference>)
 
     /** Download ciphertext, authenticate/decrypt it, and return a private local file plus its metadata. */
     suspend fun downloadAndDecryptMedia(
@@ -112,6 +119,11 @@ object DisabledE2EEController : E2EEController {
         prepared.content.dispose()
         error("Медиа-E2EE доступно только в Android-сборке")
     }
+
+    override fun cacheMediaContentKeys(
+        chatId: Long,
+        references: List<E2EEMediaReference>,
+    ) = error("Медиа-E2EE доступно только в Android-сборке")
 
     override suspend fun downloadAndDecryptMedia(
         chatId: Long,
