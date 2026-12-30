@@ -483,6 +483,9 @@ class AppViewModel(
     /** The live media engine, for the call screen's video renderers. */
     fun currentCallEngine(): CallEngine? = callSession.engine
 
+    /** Whether the current installation has a pinned Signal session for this MAX dialog. */
+    fun isE2EEChat(chatId: Long): Boolean = e2eeController.isSecureChat(chatId)
+
     private val _state =
         MutableStateFlow(
             AppState(

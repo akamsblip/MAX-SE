@@ -48,16 +48,18 @@ class AndroidE2EEController(context: Context) : E2EEController {
         val address = store.securePeerAddress(chatId)
             ?: error("Для этого диалога не установлена проверенная Signal-сессия")
         val ciphertext = engine.encrypt(address, plaintext).toJson()
-        store.cacheLocalSentText(chatId, ciphertext, plaintext)
+        store.cacheDecryptedText(chatId, ciphertext, plaintext)
         return ciphertext
     }
 
     override fun decryptText(chatId: Long, ciphertextJson: String): ByteArray {
         // Own outgoing messages are echoed by MAX. Read our local authenticated,
         // Keystore-encrypted copy instead of trying to decrypt our own ratchet output.
-        store.cachedLocalSentText(chatId, ciphertextJson)?.let { return it }
+        store.cachedDecryptedText(chatId, ciphertextJson)?.let { return it }
         val address = store.securePeerAddress(chatId)
             ?: error("Нет проверенной Signal-сессии для этого диалога")
-        return engine.decrypt(address, SignalCiphertextPayload.fromJson(ciphertextJson))
+        return engine.decrypt(address, SignalCiphertextPayload.fromJson(ciphertextJson)).also { plaintext ->
+            store.cacheDecryptedText(chatId, ciphertextJson, plaintext)
+        }
     }
 }

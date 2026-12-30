@@ -717,7 +717,7 @@ internal fun ChatScreen(
                                         }
                                     }
                                     val partnerOnline = !isSaved && otherUserId != null && otherUserId in onlineUsers
-                                    val active = connecting == null && (typingText != null || partnerOnline)
+                                    val active = connecting == null && (e2eeActive || typingText != null || partnerOnline)
                                     val lastSeen =
                                         otherUserId?.takeIf { !isSaved && !isService }?.let { presence[it] }?.let {
                                             lastSeenText(
@@ -731,7 +731,7 @@ internal fun ChatScreen(
                                         }
                                     val status =
                                         connecting?.lowercase()
-                                            ?: if (e2eeActive) "🔒 Сквозное шифрование (текст)" else typingText
+                                            ?: (if (e2eeActive) "🔒 Сквозное шифрование (текст)" else typingText)
                                             ?: when {
                                                 isSaved -> "заметки для себя"
                                                 partnerOnline -> "в сети"

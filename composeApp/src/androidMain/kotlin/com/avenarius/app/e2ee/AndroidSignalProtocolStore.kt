@@ -499,7 +499,7 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
      * echoes our ciphertext back, but the sender's Signal ratchet cannot decrypt
      * its own outgoing message as an incoming one.
      */
-    fun cacheLocalSentText(
+    fun cacheDecryptedText(
         chatId: Long,
         ciphertextJson: String,
         plaintext: ByteArray
@@ -507,18 +507,18 @@ class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(ciphertextJson.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
-        val prefix = "local-sent-text." + chatId + "."
+        val prefix = "cached-decrypted-text." + chatId + "."
         writeBytes(prefix + digest, plaintext)
         // Bound storage growth; every cached value remains authenticated/encrypted.
         val keys = preferences.all.keys.filter { it.startsWith(prefix) }.sorted()
-        if (keys.size > 300) {
+        if (keys.size > 5000) {
             val editor = preferences.edit()
-            keys.take(keys.size - 300).forEach(editor::remove)
+            keys.take(keys.size - 5000).forEach(editor::remove)
             check(editor.commit()) { "Could not trim local encrypted message cache" }
         }
     }
 
-    fun cachedLocalSentText(chatId: Long, ciphertextJson: String): ByteArray? = synchronized(monitor) {
+    fun cachedDecryptedText(chatId: Long, ciphertextJson: String): ByteArray? = synchronized(monitor) {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(ciphertextJson.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }

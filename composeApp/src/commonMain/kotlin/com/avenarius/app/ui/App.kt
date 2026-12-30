@@ -318,7 +318,7 @@ fun App(viewModel: AppViewModel) {
                                         wallpaper = state.wallpaper,
                                         searchLeavesChat = state.searchOpenedChat,
                                         onOpenE2EE = viewModel::openE2EESetup,
-                                        e2eeActive = state.e2eeSecure && state.e2eeChatId == state.currentChat?.id,
+                                        e2eeActive = state.currentChat?.let { viewModel.isE2EEChat(it.id) } == true,
                                     )
                                 }
                             Screen.E2EE ->
