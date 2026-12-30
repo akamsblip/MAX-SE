@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.avenarius.app.data.Prefs
 import com.avenarius.app.data.RatePrompt
+import com.avenarius.app.e2ee.AndroidE2EEController
 import com.avenarius.app.net.CallSession
 import com.avenarius.app.net.MaxClient
 import com.avenarius.app.ui.clearMediaTempFiles
@@ -19,6 +20,8 @@ import com.avenarius.app.ui.clearMediaTempFiles
  */
 object Session {
     lateinit var client: MaxClient
+        private set
+    lateinit var e2eeController: AndroidE2EEController
         private set
     lateinit var prefs: Prefs
         private set
@@ -47,7 +50,8 @@ object Session {
         if (::client.isInitialized) return
         appContext = context.applicationContext
         prefs = Prefs(AndroidStorage(context.applicationContext))
-        client = MaxClient()
+        e2eeController = AndroidE2EEController(context.applicationContext)
+        client = MaxClient(e2eeController)
         callSession = CallSession(client, System::currentTimeMillis)
     }
 }

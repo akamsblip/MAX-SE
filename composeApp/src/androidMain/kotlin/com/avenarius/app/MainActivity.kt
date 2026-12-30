@@ -60,7 +60,12 @@ class MainActivity : ComponentActivity() {
         handleCallExtras(intent)
 
         setContent {
-            val vm: AppViewModel = viewModel { AppViewModel(Session.prefs, Session.client, callSession = Session.callSession) }
+            val vm: AppViewModel = viewModel { AppViewModel(
+                    Session.prefs,
+                    Session.client,
+                    callSession = Session.callSession,
+                    e2eeController = Session.e2eeController,
+                ) }
             val state by vm.state.collectAsStateWithLifecycle()
             // System-bar icons follow the app's theme, not the OS one: otherwise a light app
             // theme on a dark phone gets white, invisible status-bar icons.

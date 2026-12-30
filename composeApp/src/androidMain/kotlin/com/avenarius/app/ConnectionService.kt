@@ -269,7 +269,12 @@ class ConnectionService : Service() {
         val sender = resolveName(msg.senderId)
         // previewLabel, not text: a photo/voice/file message has no text and would
         // otherwise produce a blank notification.
-        val preview = msg.previewLabel()
+        val preview =
+            if (Session.e2eeController.isSecureChat(msg.chatId)) {
+                "🔒 Зашифрованное сообщение"
+            } else {
+                msg.previewLabel()
+            }
         val (title, body) =
             if (info == null || info.isDialog) {
                 // 1:1 dialog: title is the person, body is the message.
