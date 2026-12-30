@@ -3279,7 +3279,7 @@ class AppViewModel(
                                 prepared!!.localKeyHandle,
                             )
                         keyPromoted = true
-                        uploaded.copy(wrappedContentKey = wrappedKey)
+                        uploaded.copy(contentKey = wrappedKey)
                     } else {
                         when (media.kind) {
                             PickedKind.PHOTO ->
@@ -3409,7 +3409,7 @@ class AppViewModel(
                                 uploaded.fileId,
                                 prepared!!.localKeyHandle,
                             )
-                        uploaded.copy(wrappedContentKey = wrappedKey)
+                        uploaded.copy(contentKey = wrappedKey)
                     } else if (recording.isVideoNote) {
                         client.uploadVideoNote(recording.content, recording.durationSeconds, onProgress)
                     } else {
@@ -3749,7 +3749,7 @@ class AppViewModel(
                             chatId = message.chatId,
                             fileId = file.fileId,
                             url = url,
-                            wrappedContentKey = secureMedia.wrappedContentKey,
+                            contentKey = secureMedia.contentKey,
                             onProgress = progress,
                         )
                     try {
